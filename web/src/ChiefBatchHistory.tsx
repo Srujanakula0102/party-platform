@@ -1,0 +1,117 @@
+import { useEffect, useState, type MouseEvent } from 'react';
+import { api, errorText, type Language, type Translate } from './api';
+import { LoadingSkeleton } from './LoadingSkeleton';
+
+type Channel = 'PhoneCall' | 'WhatsApp';
+interface Batch {
+  id: string;
+  channel: Channel;
+  createdAt: string;
+  matchingVoters: number;
+  uniquePhones: number;
+  status: 'Simulating' | 'Simulated';
+}
+interface BatchPage { page: number; hasNext: boolean; batches: Batch[] }
+
+export function ChiefBatchHistory({ query, language, t, onChange, onReceipt }: {
+  query: string; language: Language; t: Translate;
+  onChange: (params: URLSearchParams) => void;
+  onReceipt: (channel: 'calls' | 'whatsapp', id: string) => void;
+}) {
+  const params = new URLSearchParams(query);
+  const channel = params.get('channel') ?? '';
+  const [result, setResult] = useState<{ query: string; data?: BatchPage; problem?: unknown }>();
+  const [retry, setRetry] = useState(0);
+  const data = result?.query === query ? result.data : undefined;
+  const problem = result?.query === query ? result.problem : undefined;
+  const loading = result?.query !== query;
+  const date = new Intl.DateTimeFormat(language === 'te' ? 'te-IN' : 'en-IN', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata',
+  });
+  const number = new Intl.NumberFormat(language === 'te' ? 'te-IN' : 'en-IN');
+
+  useEffect(() => {
+    const request = new AbortController();
+    let timer: number | undefined;
+    async function refresh() {
+      try {
+        const data = await api<BatchPage>('/api/chief/batches' + query, undefined, request.signal);
+        if (request.signal.aborted) return;
+        setResult({ query, data });
+        if (data.batches.some(batch => batch.status === 'Simulating')) timer = window.setTimeout(refresh, 1500);
+      } catch (problem) {
+        if (!request.signal.aborted) setResult({ query, problem });
+      }
+    }
+    void refresh();
+    return () => { window.clearTimeout(timer); request.abort(); };
+  }, [query, retry]);
+
+  function change(nextChannel: string, nextPage = 1) {
+    const next = new URLSearchParams();
+    if (nextChannel) next.set('channel', nextChannel);
+    if (nextPage > 1) next.set('page', String(nextPage));
+    onChange(next);
+  }
+
+  function openReceipt(event: MouseEvent<HTMLAnchorElement>, batch: Batch) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    onReceipt(batch.channel === 'PhoneCall' ? 'calls' : 'whatsapp', batch.id);
+  }
+
+  return <section className="chief-panel chief-calls chief-batch-history">
+    <div className="chief-panel-head">
+      <div>
+        <h1>{t('Batch History', 'బ్యాచ్ చరిత్ర')}</h1>
+        <p>{t('Your test batches are listed newest first. Times are shown in IST.', 'మీ పరీక్ష బ్యాచ్‌లలో కొత్తవి ముందుగా కనిపిస్తాయి. సమయం ISTలో చూపబడుతుంది.')}</p>
+      </div>
+      <label>
+        <span>{t('Channel', 'ఛానల్')}</span>
+        <select aria-label={t('Channel', 'ఛానల్')} value={channel} onChange={event => change(event.target.value)}>
+          <option value="">{t('All channels', 'అన్ని ఛానళ్లు')}</option>
+          <option value="PhoneCall">{t('Phone Calls', 'ఫోన్ కాల్స్')}</option>
+          <option value="WhatsApp">{t('WhatsApp', 'వాట్సాప్')}</option>
+        </select>
+      </label>
+    </div>
+    {loading && <LoadingSkeleton variant="table" label={t('Loading batch history…', 'బ్యాచ్ చరిత్ర లోడ్ అవుతోంది…')} />}
+    {problem !== undefined && <div className="chief-alert" role="alert">
+      <p>{errorText(problem, t)}</p>
+      <button type="button" className="button secondary" onClick={() => { setResult(undefined); setRetry(value => value + 1); }}>
+        {t('Try again', 'మళ్లీ ప్రయత్నించండి')}
+      </button>
+    </div>}
+    {data && <>
+      {data.batches.length === 0 ? <p className="chief-subtitle" role="status">
+        {t('No test batches on this page.', 'ఈ పేజీలో పరీక్ష బ్యాచ్‌లు లేవు.')}
+      </p> : <div className="chief-table-wrap"><table>
+        <thead><tr>
+          <th scope="col">{t('Date and time', 'తేదీ మరియు సమయం')}</th><th scope="col">{t('Channel', 'ఛానల్')}</th>
+          <th scope="col">{t('Matching voters', 'సరిపోలిన ఓటర్లు')}</th><th scope="col">{t('Unique numbers', 'ప్రత్యేక నంబర్లు')}</th>
+          <th scope="col">{t('Status', 'స్థితి')}</th><th scope="col">{t('Receipt', 'రసీదు')}</th>
+        </tr></thead>
+        <tbody>{data.batches.map(batch => {
+          const call = batch.channel === 'PhoneCall';
+          return <tr key={batch.id}>
+            <th scope="row"><time dateTime={batch.createdAt}>{date.format(new Date(batch.createdAt))}</time></th>
+            <td>{call ? t('Phone Calls', 'ఫోన్ కాల్స్') : t('WhatsApp', 'వాట్సాప్')}</td>
+            <td>{number.format(batch.matchingVoters)}</td><td>{number.format(batch.uniquePhones)}</td>
+            <td><span className="chief-state included">{batch.status === 'Simulating'
+              ? t('Simulating', 'అనుకరణ జరుగుతోంది') : t('Simulated', 'అనుకరించబడింది')}</span></td>
+            <td><a className="chief-village-link" href={'/chief/' + (call ? 'calls' : 'whatsapp') + '?batch=' + encodeURIComponent(batch.id)}
+              onClick={event => openReceipt(event, batch)}>{t('View receipt', 'రసీదు చూడండి')}</a></td>
+          </tr>;
+        })}</tbody>
+      </table></div>}
+      {(data.page > 1 || data.hasNext) && <div className="chief-chart-nav chief-people-pages">
+        <button type="button" className="button secondary" disabled={data.page <= 1}
+          onClick={() => change(channel, data.page - 1)}>{t('Previous', 'మునుపటి')}</button>
+        <span>{t('Page', 'పేజీ')} {number.format(data.page)}</span>
+        <button type="button" className="button secondary" disabled={!data.hasNext}
+          onClick={() => change(channel, data.page + 1)}>{t('Next', 'తదుపరి')}</button>
+      </div>}
+    </>}
+  </section>;
+}
+

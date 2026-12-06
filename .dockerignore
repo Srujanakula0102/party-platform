@@ -1,0 +1,11 @@
+.git
+.local
+**/.vs
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/*.user
+**/*.publishSettings

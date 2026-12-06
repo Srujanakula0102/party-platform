@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+.vs/
+web/node_modules/
+web/dist/
+.local/
+.env
+.env.*
+*.user
+*.publishSettings
