@@ -4,7 +4,7 @@ import { LoadingSkeleton } from './LoadingSkeleton';
 import { FinalizedVoterAnswers } from './FinalizedVoterAnswers';
 
 interface Place { id: number; name: string; teluguName: string | null; mandal: string; district: string }
-interface Person { id: number; name: string; houseNumber: string; village: Place }
+interface Person { id: number; name: string; phoneNumber: string | null; age: number | null; village: Place }
 interface PeoplePage { village: Place | null; people: Person[]; nextCursor: number | null; finalized: boolean }
 
 export function chiefPeoplePath(villageId: number) {
@@ -60,9 +60,9 @@ export function ChiefPeople({ villageId, language, t, onVillage }: {
     {village && <p className="chief-subtitle">{village.district} / {village.mandal}</p>}
     <div className="chief-people-search" role="search" aria-label={heading}>
       <label>
-        <span>{t('Name or house number', 'పేరు లేదా ఇంటి నంబర్')}</span>
+        <span>{t('Name or phone number', 'పేరు లేదా ఫోన్ నంబర్')}</span>
         <input type="search" value={input} onChange={event => updateSearch(event.target.value)} maxLength={120}
-          placeholder={t('Enter a name or house number', 'పేరు లేదా ఇంటి నంబర్ నమోదు చేయండి')} />
+          placeholder={t('Enter a name or phone number', 'పేరు లేదా ఫోన్ నంబర్ నమోదు చేయండి')} />
       </label>
     </div>
     {!searchable && query && <p className="chief-subtitle">
@@ -77,10 +77,11 @@ export function ChiefPeople({ villageId, language, t, onVillage }: {
         {query ? t('No people matched your search.', 'మీ వెతుకులాటకు సరిపోలిన ఓటర్లు లేరు.') :
           t('No people have been imported for this village.', 'ఈ గ్రామానికి ఇంకా ఓటర్ల జాబితా దిగుమతి కాలేదు.')}
       </p> : <div className="chief-table-wrap"><table>
-        <thead><tr><th scope="col">{t('Name', 'పేరు')}</th><th scope="col">{t('House number', 'ఇంటి నంబర్')}</th>
+        <thead><tr><th scope="col">{t('Name', 'పేరు')}</th><th scope="col">{t('Phone number', 'ఫోన్ నంబర్')}</th>
+          <th scope="col">{t('Age', 'వయస్సు')}</th>
           {villageId === null && <th scope="col">{t('Village', 'గ్రామం')}</th>}</tr></thead>
         <tbody>{data.people.map(person => <tr key={person.id}>
-          <th scope="row">{person.name}</th><td>{person.houseNumber}</td>
+          <th scope="row">{person.name}</th><td>{person.phoneNumber || '—'}</td><td>{person.age ?? '—'}</td>
           {villageId === null && <td>
             <a href={chiefPeoplePath(person.village.id)} className="chief-village-link" onClick={event => {
               if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;

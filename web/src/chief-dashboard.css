@@ -72,6 +72,8 @@
 .chief-heading p, .chief-panel-head p, .chief-subtitle { color: var(--chief-muted); }
 .chief-panel-head p, .chief-subtitle { margin-top: .3rem; }
 .chief-tools, .chief-actions, .chief-chart-nav { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.chief-bulk-channels { justify-content: start; margin-bottom: 1rem; }
+.chief-bulk-channels a { text-decoration: none; }
 .chief-tools select { width: auto; }
 .chief-view .button, .chief-tools select { border: 1px solid var(--chief-line); border-radius: 100vw; padding-inline: 1rem; white-space: nowrap; }
 .chief-view .secondary { background: white; color: var(--chief-ink); }

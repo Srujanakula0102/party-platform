@@ -38,17 +38,20 @@ export function PartyPersonalization({ branding, t, onChanged }: {
 function BrandingForm({ branding, t, onChanged, refresh }: {
   branding: Branding; t: Translate; onChanged: (branding: Branding) => void; refresh: () => Promise<void>;
 }) {
-  const [editing, setEditing] = useState(!branding.partyName);
+  const [editing, setEditing] = useState(!branding.partyName && !branding.logoUrl);
   const [name, setName] = useState(branding.partyName ?? '');
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [remove, setRemove] = useState(false);
+  const [removeName, setRemoveName] = useState(false);
   const [busy, setBusy] = useState(false);
   const [fileError, setFileError] = useState('');
   const [problem, setProblem] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
   const stale = problem instanceof ApiError && problem.status === 409;
-  const changed = name.trim() !== (branding.partyName ?? '') || Boolean(file) || remove;
+  const trimmedName = name.trim();
+  const missingName = Boolean(branding.partyName) && !removeName && !trimmedName;
+  const changed = removeName || (Boolean(trimmedName) && trimmedName !== branding.partyName) || Boolean(file) || remove;
 
   useEffect(() => {
     if (!file) { setPreview(null); return; }
@@ -64,10 +67,11 @@ function BrandingForm({ branding, t, onChanged, refresh }: {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || stale || !name.trim() || !changed || fileError || (file && !preview)) return;
+    if (busy || stale || missingName || !changed || fileError || (file && !preview)) return;
     const data = new FormData();
-    data.set('partyName', name.trim());
     data.set('revision', branding.revision);
+    if (removeName) data.set('removePartyName', 'true');
+    else if (trimmedName) data.set('partyName', trimmedName);
     if (file) data.set('logo', file);
     if (remove) data.set('removeLogo', 'true');
     setBusy(true);
@@ -88,17 +92,24 @@ function BrandingForm({ branding, t, onChanged, refresh }: {
     setFile(null);
     setPreview(null);
     setRemove(false);
+    setRemoveName(false);
     setFileError('');
     setProblem(null);
   }
 
-  const previewBrand = editing ? { partyName: name.trim() || null, logoUrl: remove ? null : preview ?? branding.logoUrl } : branding;
+  const previewBrand = editing ? { partyName: removeName ? null : trimmedName || branding.partyName,
+    logoUrl: remove ? null : preview ?? branding.logoUrl } : branding;
   return <div className="personalization-grid">
     {editing ? <form className="admin-surface form-stack personalization-form" onSubmit={save}>
       <h2>{t('Party identity', 'పార్టీ గుర్తింపు')}</h2>
-      <label>{t('Party name', 'పార్టీ పేరు')}<input value={name} maxLength={120} required disabled={busy}
+      <label>{t('Party name', 'పార్టీ పేరు')}<input value={removeName ? '' : name} maxLength={120}
+        required={Boolean(branding.partyName) && !removeName} disabled={busy || removeName}
         autoFocus={Boolean(branding.partyName)} placeholder={t('Party Platform', 'పార్టీ ప్లాట్‌ఫారమ్')}
         onChange={event => setName(event.target.value)} /></label>
+      {branding.partyName && <label className="check">
+        <input type="checkbox" checked={removeName} disabled={busy} onChange={event => setRemoveName(event.target.checked)} />
+        {t('Remove custom party name', 'కస్టమ్ పార్టీ పేరును తొలగించండి')}
+      </label>}
       <label>{branding.logoUrl ? t('Replace party logo', 'పార్టీ లోగో మార్చండి') : t('Party logo', 'పార్టీ లోగో')}
         <input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={event => {
           const next = event.target.files?.[0] ?? null;
@@ -119,7 +130,7 @@ function BrandingForm({ branding, t, onChanged, refresh }: {
         {stale && <button type="button" className="button secondary" onClick={refresh}>{t('Reload settings', 'సెట్టింగులను మళ్లీ లోడ్ చేయండి')}</button>}
       </div>}
       <div className="actions">
-        <button className="button primary" disabled={busy || stale || !changed || !name.trim() || Boolean(fileError) || Boolean(file && !preview)}>
+        <button className="button primary" disabled={busy || stale || !changed || missingName || Boolean(fileError) || Boolean(file && !preview)}>
           {busy ? t('Saving…', 'సేవ్ అవుతోంది…') : t('Save branding', 'బ్రాండింగ్ సేవ్ చేయండి')}
         </button>
         <button className="button secondary" type="button" disabled={busy} onClick={() => discardDraft(branding.partyName)}>

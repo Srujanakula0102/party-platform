@@ -21,9 +21,60 @@ internal static class AdminApi
             { x.Id, x.DisplayName, x.PhoneNumber, x.Role, x.IsEnabled, x.DistrictId, x.MandalId, x.VillageId }).ToListAsync()
         }));
         admin.MapPost("/areas/{kind}/{id:int?}", SaveArea);
+        admin.MapPost("/areas/{kind}/{id:int}/delete", DeleteArea);
         admin.MapPost("/accounts/{id:guid?}", SaveAccount);
         admin.MapPost("/accounts/{id:guid}/reset", Reset);
         BrandingApi.MapAdmin(admin);
+    }
+
+    private static async Task<IResult> DeleteArea(string kind, int id, DeleteAreaRequest input, HttpContext http,
+        PlatformDb db, TimeProvider clock)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync();
+        if (kind == "village") await VillageApi.Lock(db, id);
+        object? area = kind switch
+        {
+            "district" => await db.Districts.FindAsync(id),
+            "mandal" => await db.Mandals.FindAsync(id),
+            "village" => await db.Villages.FindAsync(id),
+            _ => null,
+        };
+        if (area is null) return Results.NotFound();
+
+        var (name, teluguName) = area switch
+        {
+            District district => (district.Name, district.TeluguName),
+            Mandal mandal => (mandal.Name, mandal.TeluguName),
+            Village village => (village.Name, village.TeluguName),
+            _ => throw new InvalidOperationException("Unexpected area type."),
+        };
+        var confirmedName = input.Name?.Trim();
+        if (string.IsNullOrEmpty(confirmedName) || (confirmedName != name && confirmedName != teluguName))
+            return Bad("Type the exact area name to confirm deletion.");
+
+        var blocker = kind switch
+        {
+            "district" when await db.Mandals.AnyAsync(x => x.DistrictId == id) => "Move or delete this district's mandals first.",
+            "mandal" when await db.Villages.AnyAsync(x => x.MandalId == id) => "Move or delete this mandal's villages first.",
+            "village" when await db.VillageReviews.AnyAsync(x => x.VillageId == id) => "Remove the village's imported batch from the Villages page first.",
+            _ => null,
+        };
+        if (blocker is not null) return Results.Conflict(new { message = blocker });
+
+        var accounts = kind switch
+        {
+            "district" => db.Users.Where(x => x.DistrictId == id),
+            "mandal" => db.Users.Where(x => x.MandalId == id),
+            _ => db.Users.Where(x => x.VillageId == id),
+        };
+        if (await accounts.AnyAsync())
+            return Results.Conflict(new { message = "Reassign the accounts linked to this area before deleting it. Disabled accounts are included." });
+
+        db.Remove(area);
+        AuthApi.Audit(db, AuthApi.User(http).Account.Id, "AreaDeleted", $"{kind}:{id}", clock.GetUtcNow());
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return Results.NoContent();
     }
 
     private static async Task<IResult> SaveArea(string kind, int? id, AreaRequest input, HttpContext http,
@@ -172,6 +223,7 @@ internal static class AdminApi
 
     private static IResult Bad(string message) => Results.BadRequest(new { message });
     internal sealed record AreaRequest(string? Name, string? TeluguName, int? ParentId);
+    internal sealed record DeleteAreaRequest(string? Name);
     internal sealed class AccountRequest
     {
         public string? DisplayName { get; init; }

@@ -1,5 +1,5 @@
 import { useEffect, useState, type MouseEvent } from 'react';
-import { api, errorText, type Language, type Translate } from './api';
+import { api, ApiError, errorText, type Language, type Translate } from './api';
 import { LoadingSkeleton } from './LoadingSkeleton';
 
 type Channel = 'PhoneCall' | 'WhatsApp';
@@ -22,6 +22,10 @@ export function ChiefBatchHistory({ query, language, t, onChange, onReceipt }: {
   const channel = params.get('channel') ?? '';
   const [result, setResult] = useState<{ query: string; data?: BatchPage; problem?: unknown }>();
   const [retry, setRetry] = useState(0);
+  const [confirmBatch, setConfirmBatch] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteProblem, setDeleteProblem] = useState<unknown>(null);
+  const [deleted, setDeleted] = useState(false);
   const data = result?.query === query ? result.data : undefined;
   const problem = result?.query === query ? result.problem : undefined;
   const loading = result?.query !== query;
@@ -48,10 +52,32 @@ export function ChiefBatchHistory({ query, language, t, onChange, onReceipt }: {
   }, [query, retry]);
 
   function change(nextChannel: string, nextPage = 1) {
+    setConfirmBatch(null);
+    setDeleteProblem(null);
     const next = new URLSearchParams();
     if (nextChannel) next.set('channel', nextChannel);
     if (nextPage > 1) next.set('page', String(nextPage));
     onChange(next);
+  }
+
+  async function deleteBatch(id: string) {
+    if (deleting || confirmBatch !== id) return;
+    setDeleting(true);
+    setDeleteProblem(null);
+    try {
+      await api(`/api/chief/batches/${encodeURIComponent(id)}/delete`, {});
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 404)) {
+        setDeleteProblem(error);
+        return;
+      }
+    } finally { setDeleting(false); }
+
+    setConfirmBatch(null);
+    setDeleted(true);
+    setResult(undefined);
+    if (data && data.batches.length === 1 && data.page > 1 && !data.hasNext) change(channel, data.page - 1);
+    else setRetry(value => value + 1);
   }
 
   function openReceipt(event: MouseEvent<HTMLAnchorElement>, batch: Batch) {
@@ -68,13 +94,15 @@ export function ChiefBatchHistory({ query, language, t, onChange, onReceipt }: {
       </div>
       <label>
         <span>{t('Channel', 'ఛానల్')}</span>
-        <select aria-label={t('Channel', 'ఛానల్')} value={channel} onChange={event => change(event.target.value)}>
+        <select aria-label={t('Channel', 'ఛానల్')} value={channel} disabled={deleting} onChange={event => change(event.target.value)}>
           <option value="">{t('All channels', 'అన్ని ఛానళ్లు')}</option>
           <option value="PhoneCall">{t('Phone Calls', 'ఫోన్ కాల్స్')}</option>
           <option value="WhatsApp">{t('WhatsApp', 'వాట్సాప్')}</option>
         </select>
       </label>
     </div>
+    {deleted && <p className="notice" role="status">{t('Test batch deleted.', 'పరీక్ష బ్యాచ్ తొలగించబడింది.')}</p>}
+    {deleteProblem !== null && <p className="chief-alert" role="alert">{errorText(deleteProblem, t)}</p>}
     {loading && <LoadingSkeleton variant="table" label={t('Loading batch history…', 'బ్యాచ్ చరిత్ర లోడ్ అవుతోంది…')} />}
     {problem !== undefined && <div className="chief-alert" role="alert">
       <p>{errorText(problem, t)}</p>
@@ -89,7 +117,7 @@ export function ChiefBatchHistory({ query, language, t, onChange, onReceipt }: {
         <thead><tr>
           <th scope="col">{t('Date and time', 'తేదీ మరియు సమయం')}</th><th scope="col">{t('Channel', 'ఛానల్')}</th>
           <th scope="col">{t('Matching voters', 'సరిపోలిన ఓటర్లు')}</th><th scope="col">{t('Unique numbers', 'ప్రత్యేక నంబర్లు')}</th>
-          <th scope="col">{t('Status', 'స్థితి')}</th><th scope="col">{t('Receipt', 'రసీదు')}</th>
+          <th scope="col">{t('Status', 'స్థితి')}</th><th scope="col">{t('Actions', 'చర్యలు')}</th>
         </tr></thead>
         <tbody>{data.batches.map(batch => {
           const call = batch.channel === 'PhoneCall';
@@ -99,16 +127,30 @@ export function ChiefBatchHistory({ query, language, t, onChange, onReceipt }: {
             <td>{number.format(batch.matchingVoters)}</td><td>{number.format(batch.uniquePhones)}</td>
             <td><span className="chief-state included">{batch.status === 'Simulating'
               ? t('Simulating', 'అనుకరణ జరుగుతోంది') : t('Simulated', 'అనుకరించబడింది')}</span></td>
-            <td><a className="chief-village-link" href={'/chief/' + (call ? 'calls' : 'whatsapp') + '?batch=' + encodeURIComponent(batch.id)}
-              onClick={event => openReceipt(event, batch)}>{t('View receipt', 'రసీదు చూడండి')}</a></td>
+            <td>{confirmBatch === batch.id ? <div className="form-stack">
+              <p>{t('Permanently delete this test batch?', 'ఈ పరీక్ష బ్యాచ్‌ను శాశ్వతంగా తొలగించాలా?')}</p>
+              <div className="actions">
+                <button type="button" className="button danger" disabled={deleting}
+                  onClick={() => deleteBatch(batch.id)}>{t('Confirm delete', 'తొలగింపును నిర్ధారించండి')}</button>
+                <button type="button" className="button secondary" disabled={deleting} onClick={() => { setConfirmBatch(null); setDeleteProblem(null); }}>
+                  {t('Cancel', 'రద్దు')}
+                </button>
+              </div>
+            </div> : <div className="actions">
+              <a className="chief-village-link" href={'/chief/' + (call ? 'calls' : 'whatsapp') + '?batch=' + encodeURIComponent(batch.id)}
+                onClick={event => openReceipt(event, batch)}>{t('View receipt', 'రసీదు చూడండి')}</a>
+              <button type="button" className="button secondary" disabled={deleting} onClick={() => {
+                setConfirmBatch(batch.id); setDeleted(false); setDeleteProblem(null);
+              }}>{t('Delete batch', 'బ్యాచ్ తొలగించండి')}</button>
+            </div>}</td>
           </tr>;
         })}</tbody>
       </table></div>}
       {(data.page > 1 || data.hasNext) && <div className="chief-chart-nav chief-people-pages">
-        <button type="button" className="button secondary" disabled={data.page <= 1}
+        <button type="button" className="button secondary" disabled={deleting || data.page <= 1}
           onClick={() => change(channel, data.page - 1)}>{t('Previous', 'మునుపటి')}</button>
         <span>{t('Page', 'పేజీ')} {number.format(data.page)}</span>
-        <button type="button" className="button secondary" disabled={!data.hasNext}
+        <button type="button" className="button secondary" disabled={deleting || !data.hasNext}
           onClick={() => change(channel, data.page + 1)}>{t('Next', 'తదుపరి')}</button>
       </div>}
     </>}

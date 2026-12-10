@@ -17,6 +17,7 @@ internal static class ChiefDashboardApi
     {
         app.MapGet("/api/chief/dashboard", Dashboard);
         app.MapPost("/api/chief/people/search", SearchPeople);
+        app.MapGet("/api/chief/people/print", ChiefVoterPrint.Show);
     }
 
     private static async Task<IResult> SearchPeople(PeopleSearch search, HttpContext http,
@@ -40,22 +41,23 @@ internal static class ChiefDashboardApi
             review.VillageId == target.Id && review.State == ReviewState.Finalized, cancellation);
 
         var people = from voter in db.Voters.AsNoTracking()
-                     join household in db.Households on voter.HouseholdId equals household.Id
                      join review in db.VillageReviews on voter.ReviewId equals review.Id
                      where voter.Id > search.After && (!search.VillageId.HasValue || review.VillageId == search.VillageId)
-                     select new { voter.Id, voter.Name, household.HouseNumber, review.VillageId };
+                     select new { voter.Id, voter.Name, voter.PhoneNumber, voter.Age, review.VillageId };
         if (term.Length > 0)
         {
             var pattern = $"%{term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
+            var digits = string.Concat(term.Where(char.IsAsciiDigit));
+            var searchPhone = digits.Length >= 2 && term.All(c => char.IsAsciiDigit(c) || char.IsWhiteSpace(c) || c is '+' or '-' or '(' or ')');
             people = people.Where(row => EF.Functions.ILike(row.Name, pattern, "\\") ||
-                EF.Functions.ILike(row.HouseNumber, pattern, "\\"));
+                (searchPhone && row.PhoneNumber != null && row.PhoneNumber.Contains(digits)));
         }
 
         const int pageSize = 30;
         var matches = await (from person in people
                              join village in villages on person.VillageId equals village.Id
                              orderby person.Id
-                             select new { person.Id, person.Name, person.HouseNumber, village })
+                             select new { person.Id, person.Name, person.PhoneNumber, person.Age, village })
             .Take(pageSize + 1).ToListAsync(cancellation);
         return Results.Ok(new
         {

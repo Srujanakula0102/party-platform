@@ -57,12 +57,13 @@ function dashboardParams(filters: Filters) {
   return query;
 }
 
-type OutreachPage = 'calls' | 'whatsapp' | 'batches';
+type OutreachPage = 'calls' | 'whatsapp' | 'batches' | 'bulk';
 
 function outreachFromLocation(): { channel: OutreachPage; query: string } | null {
   if (window.location.pathname === '/chief/calls') return { channel: 'calls' as const, query: window.location.search };
   if (window.location.pathname === '/chief/whatsapp') return { channel: 'whatsapp' as const, query: window.location.search };
   if (window.location.pathname === '/chief/batches') return { channel: 'batches', query: window.location.search };
+  if (window.location.pathname === '/chief/bulk') return { channel: 'bulk', query: window.location.search };
   return null;
 }
 
@@ -176,7 +177,11 @@ export default function ChiefDashboard({ branding, language, t, onLanguageChange
   const [section, setSection] = useState('chief-overview');
   const [peopleVillage, setPeopleVillage] = useState(villageFromLocation);
   const [callsQuery, setCallsQuery] = useState(outreachFromLocation);
-  const archiveReceipt = callsQuery !== null && callsQuery.channel !== 'batches' && new URLSearchParams(callsQuery.query).has('batch');
+  const bulkOpen = callsQuery?.channel === 'bulk';
+  const outreachParams = new URLSearchParams(callsQuery?.query);
+  const outreachChannel = callsQuery?.channel === 'whatsapp' || (bulkOpen && outreachParams.get('channel') === 'whatsapp')
+    ? 'whatsapp' : 'calls';
+  const archiveReceipt = callsQuery !== null && callsQuery.channel !== 'batches' && !bulkOpen && outreachParams.has('batch');
   const historyQuery: string = window.history.state?.batchHistoryQuery ?? '';
   const subpage = peopleVillage !== null || callsQuery !== null;
   const resultsAnchor = useRef<HTMLElement>(null);
@@ -202,11 +207,6 @@ export default function ChiefDashboard({ branding, language, t, onLanguageChange
     window.history.pushState(null, '', chiefPeoplePath(id));
     setPeopleVillage(id);
     window.scrollTo(0, 0);
-  }
-
-  function openOutreach(channel: 'calls' | 'whatsapp', params = dashboardParams(applied)) {
-    params.delete('batch');
-    goToOutreach(channel, params);
   }
 
   function goToOutreach(channel: OutreachPage, params = new URLSearchParams(), replace = false, batchHistoryQuery = '') {
@@ -347,18 +347,27 @@ export default function ChiefDashboard({ branding, language, t, onLanguageChange
         }}>← {archiveReceipt ? t('Back to Batch History', 'బ్యాచ్ చరిత్రకు తిరిగి వెళ్లండి')
           : t('Back to overview', 'సమీక్షకు తిరిగి వెళ్లండి')}</a>
         <div className="chief-tools">
-          {callsQuery.channel !== 'batches' && !archiveReceipt && <button type="button" className="button secondary" onClick={() => openOutreach(
-            callsQuery.channel === 'calls' ? 'whatsapp' : 'calls', new URLSearchParams(callsQuery.query))}>
-            {callsQuery.channel === 'calls' ? t('WhatsApp', 'వాట్సాప్') : t('Phone Calls', 'ఫోన్ కాల్స్')}
-          </button>}
           {tools}
         </div>
       </header>
       {error && <p className="chief-alert" role="alert">{error}</p>}
+      {bulkOpen && <nav className="chief-actions chief-bulk-channels" aria-label={t('Bulk channels', 'బల్క్ ఛానళ్లు')}>
+        {(['calls', 'whatsapp'] as const).map(channel => {
+          const params = new URLSearchParams(callsQuery.query);
+          params.delete('batch');
+          params.set('channel', channel);
+          return <a key={channel} href={'/chief/bulk?' + params} aria-current={outreachChannel === channel ? 'page' : undefined}
+            className={outreachChannel === channel ? 'button chief-primary' : 'button secondary'} onClick={event => {
+              if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              goToOutreach('bulk', params);
+            }}>{channel === 'calls' ? t('Phone Calls', 'ఫోన్ కాల్స్') : t('WhatsApp', 'వాట్సాప్')}</a>;
+        })}
+      </nav>}
       {callsQuery.channel === 'batches' ? <ChiefBatchHistory query={callsQuery.query} language={language} t={t}
         onChange={params => goToOutreach('batches', params, true)}
         onReceipt={(channel, batch) => goToOutreach(channel, new URLSearchParams({ batch }), false, callsQuery.query)} />
-        : <ChiefCalls key={callsQuery.channel + callsQuery.query} channel={callsQuery.channel} query={callsQuery.query} language={language} t={t} />}
+        : <ChiefCalls key={callsQuery.channel + callsQuery.query} channel={outreachChannel} query={callsQuery.query} language={language} t={t} />}
     </> : peopleVillage !== null ? <>
       <header className="chief-heading">
         <a className="chief-village-link" href="/#chief-villages" onClick={event => {
@@ -412,10 +421,13 @@ export default function ChiefDashboard({ branding, language, t, onLanguageChange
       </fieldset>
         <div className="chief-actions">
           <button type="button" className="button secondary" onClick={() => updateFilters(filtersOff)}>{t('Reset', 'రీసెట్')}</button>
-          <button type="button" className="button secondary" disabled={!canOpenOutreach}
-            onClick={() => openOutreach('calls')}>{t('Phone Calls', 'ఫోన్ కాల్స్')}</button>
-          <button type="button" className="button secondary" disabled={!canOpenOutreach}
-            onClick={() => openOutreach('whatsapp')}>{t('WhatsApp', 'వాట్సాప్')}</button>
+          <button type="button" className="button secondary" disabled={!canOpenOutreach} onClick={() => {
+            const params = dashboardParams(applied);
+            params.set('language', language);
+            window.open('/api/chief/people/print?' + params, '_blank', 'noopener,noreferrer');
+          }}>{t('Print / Save as PDF', 'ప్రింట్ / PDF గా సేవ్ చేయండి')}</button>
+          <button type="button" className="button chief-primary" disabled={!canOpenOutreach}
+            onClick={() => goToOutreach('bulk', dashboardParams(applied))}>{t('Bulk', 'బల్క్')}</button>
         </div>
       </div>
         <details className="chief-date-options" open={Boolean(applied.from || applied.to) || undefined}>

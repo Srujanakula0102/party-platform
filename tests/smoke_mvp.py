@@ -178,11 +178,14 @@ def main():
 
     dashboard_path = "/api/chief/dashboard"
     search_path = "/api/chief/people/search"
+    print_path = "/api/chief/people/print"
     anonymous.send(dashboard_path, status=401)
     anonymous.send(search_path, {"query": "example"}, status=401)
+    anonymous.send(print_path, status=401)
     for client in (admin, mandal, district_head, head):
         client.send(dashboard_path, status=403)
         client.send(search_path, {"query": "example"}, status=403)
+        client.send(print_path, status=403)
     empty = chief.send(dashboard_path + f"?districtId={district}")
     assert empty["totalVillages"] == 2 and empty["finalizedVillages"] == 0 and empty["voterCount"] == 0
     assert chief.send(search_path, {"villageId": village})["people"] == []
@@ -258,9 +261,17 @@ def main():
     scheme = chief.send(dashboard_path + f"?villageId={village}&schemeId={housing_id}")
     assert (scheme["voterCount"], scheme["householdCount"]) == (2, 1)
     assert scheme["beneficiaries"] == [{"schemeId": housing_id, "voters": 2, "households": 1}]
-    combined_filter = chief.send(dashboard_path +
-        f"?villageId={village}&schemeId={housing_id}&ageBand=18-29&gender=Female&status=Green")
+    combined_query = (f"?districtId={district}&mandalId={mandal_a}&villageId={village}"
+                      f"&schemeId={housing_id}&ageBand=18-29&gender=Female&status=Green")
+    combined_filter = chief.send(dashboard_path + combined_query)
     assert (combined_filter["voterCount"], combined_filter["householdCount"]) == (1, 1)
+    printable = chief.send(print_path + combined_query).decode()
+    assert '<td>Example One</td><td>&#x2B;919000012345</td>' in printable
+    assert 'Example Two' not in printable and 'Example Three' not in printable
+    report = chief.send(print_path + f'?villageId={village}').decode()
+    assert report.count('&#x2B;919000012345') == 2 and '<td>Example Three</td><td>&#x2014;</td>' in report
+    assert 'No voters matched' in chief.send(print_path + f'?villageId={other}').decode()
+    chief.send(print_path + '?ageBand=wrong', status=400)
     call_scope = f"villageId={village}"
     preview_path = '/api/chief/calls/preview?' + call_scope
     assert chief.send(preview_path)['uniquePhones'] == 0
@@ -340,6 +351,14 @@ def main():
         assert entry['id'] == expected_id and entry['channel'] == expected_channel and entry['status'] == 'Simulated'
         assert (entry['matchingVoters'], entry['uniquePhones']) == (expected_voters, expected_phones)
         assert set(entry) == {'id', 'channel', 'createdAt', 'matchingVoters', 'uniquePhones', 'status'}
+    for deleted_id, deleted_receipt in ((batch_id, receipt_path), (text_id, '/api/chief/whatsapp/test/' + text_id)):
+        delete_path = f'{history}/{deleted_id}/delete'
+        anonymous.send(delete_path, {}, status=401)
+        admin.send(delete_path, {}, status=403)
+        chief.send(delete_path, {}, status=204)
+        chief.send(delete_path, {}, status=404)
+        chief.send(deleted_receipt, status=404)
+    assert chief.send(history)['batches'] == []
     no_scheme = chief.send(dashboard_path + f"?villageId={village}&noScheme=true&ageBand=unspecified")
     assert no_scheme["voterCount"] == 1 and no_scheme["party"] == [{"value": "Red", "total": 1}]
     today_india = datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
@@ -354,9 +373,13 @@ def main():
         "role": "VillageHead", "areaId": other, "temporaryPassword": TEMPORARY})
     other_head = login(other_head_phone, TEMPORARY, PERMANENT, "VillageHead")
     admin.send(f"/api/admin/villages/{other}/import", file=workbook([header, first]))
-    matching = chief.send(search_path, {"query": "a-10"})["people"]
-    assert sorted(row["village"]["id"] for row in matching) == sorted([village, village, other])
-    assert all(set(row) == {"id", "name", "houseNumber", "village"} for row in matching)
+    assert chief.send(search_path, {"query": "a-10"})["people"] == []
+    matching = chief.send(search_path, {"query": "+91 (90000) 12345"})["people"]
+    assert len(matching) == 1 and matching[0]['village']['id'] == village
+    assert set(matching[0]) == {"id", "name", "phoneNumber", "age", "village"}
+    assert matching[0]['phoneNumber'] == '+919000012345' and matching[0]['age'] == 24
+    assert len(chief.send(search_path, {"villageId": village, "query": "12346"})["people"]) == 1
+    assert chief.send(search_path, {"villageId": other, "query": "12346"})["people"] == []
     scoped_people = chief.send(search_path, {"villageId": village, "query": "eXaMpLe oNe"})
     assert scoped_people["village"]["id"] == village and len(scoped_people["people"]) == 1
     assert chief.send(search_path, {"query": "%_"})["people"] == []
@@ -368,6 +391,9 @@ def main():
         {"itemId": other_voter["schemes"][0]["id"], "value": "No"},
     ]}, status=204)
     other_head.send(other_path + "/submit", {"round": 1}, status=204)
+    blocked_imported_village = f'/api/admin/areas/village/{other}/delete'
+    blocked = admin.send(blocked_imported_village, {'name': 'Other Village'}, status=409)
+    assert 'imported batch' in blocked['message']
     both = chief.send(dashboard_path + f"?districtId={district}")
     assert (both["totalVillages"], both["finalizedVillages"], both["voterCount"], both["householdCount"]) == (2, 2, 4, 3)
     assert chief.send(dashboard_path + f"?mandalId={mandal_b}")["voterCount"] == 1
@@ -463,10 +489,36 @@ def main():
     admin.send(reset, {"temporaryPassword": long_temporary}, status=204)
     login(chief_phone, long_temporary, long_permanent, "PartyChief")
     assert Client().send("/api/auth/login", {"phone": chief_phone, "password": long_permanent})["role"] == "PartyChief"
-    removed = admin.send(branding_path, {'partyName': 'Example Party', 'revision': renamed['revision'], 'removeLogo': 'true'}, brand_form=True)
-    assert removed['logoUrl'] is None and anonymous.send('/api/branding') == removed
+    reset_name = admin.send(branding_path, {'revision': renamed['revision'], 'removePartyName': 'true'}, brand_form=True)
+    assert reset_name['partyName'] is None and anonymous.send(reset_name['logoUrl']) == png
+    restored_name = admin.send(branding_path, {'partyName': 'Example Party', 'revision': reset_name['revision']}, brand_form=True)
+    removed = admin.send(branding_path, {'revision': restored_name['revision'], 'removeLogo': 'true'}, brand_form=True)
+    assert removed['logoUrl'] is None and removed['partyName'] == 'Example Party' and anonymous.send('/api/branding') == removed
     anonymous.send('/api/branding/logo', status=404)
-    print("MVP smoke passed: branding and Admin role checks, village progress and finalized edits, dashboard, search, outreach, and passwords.")
+
+    temp_district = admin.send('/api/admin/areas/district', {'name': 'District to remove'})['id']
+    temp_mandal = admin.send('/api/admin/areas/mandal', {'name': 'Mandal to remove', 'parentId': temp_district})['id']
+    temp_village = admin.send('/api/admin/areas/village', {'name': 'Village to remove', 'teluguName': 'గ్రామం', 'parentId': temp_mandal})['id']
+    district_delete = f'/api/admin/areas/district/{temp_district}/delete'
+    mandal_delete = f'/api/admin/areas/mandal/{temp_mandal}/delete'
+    village_delete = f'/api/admin/areas/village/{temp_village}/delete'
+    head.send(village_delete, {'name': 'Village to remove'}, status=403)
+    admin.send(village_delete, {'name': 'Wrong'}, status=400)
+    admin.send(district_delete, {'name': 'District to remove'}, status=409)
+    admin.send(mandal_delete, {'name': 'Mandal to remove'}, status=409)
+    linked = admin.send('/api/admin/accounts', {'displayName': 'Linked fixture', 'phone': '9876510005',
+        'role': 'VillageHead', 'areaId': temp_village, 'isEnabled': False, 'temporaryPassword': TEMPORARY})
+    assert 'Disabled accounts' in admin.send(village_delete, {'name': 'Village to remove'}, status=409)['message']
+    admin.send('/api/admin/accounts/' + linked['id'], {'displayName': 'Linked fixture', 'phone': '9876510005',
+        'role': 'VillageHead', 'areaId': other, 'isEnabled': False})
+    admin.send(village_delete, {'name': 'గ్రామం'}, status=204)
+    admin.send(mandal_delete, {'name': 'Mandal to remove'}, status=204)
+    admin.send(district_delete, {'name': 'District to remove'}, status=204)
+    setup = admin.send('/api/admin/setup')
+    assert all(row['id'] != temp_village for row in setup['villages'])
+    assert all(row['id'] != temp_mandal for row in setup['mandals'])
+    assert all(row['id'] != temp_district for row in setup['districts'])
+    print("MVP smoke passed: safe area deletion, independent branding removal, test-batch deletion, and existing workflows.")
 
 
 if __name__ == "__main__":

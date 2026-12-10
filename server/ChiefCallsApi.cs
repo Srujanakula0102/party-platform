@@ -35,12 +35,29 @@ internal static class ChiefCallsApi
     {
         app.MapGet("/api/chief/calls/preview", Preview);
         app.MapGet("/api/chief/batches", ListBatches);
+        app.MapPost("/api/chief/batches/{id:guid}/delete", DeleteBatch);
         app.MapPost("/api/chief/calls/test", Simulate);
         app.MapGet("/api/chief/calls/test/{id:guid}", (Guid id, int? page, HttpContext http, PlatformDb db,
             CancellationToken cancellation) => GetBatch(id, PhoneCall, page, http, db, cancellation));
         app.MapPost("/api/chief/whatsapp/test", SimulateWhatsApp);
         app.MapGet("/api/chief/whatsapp/test/{id:guid}", (Guid id, HttpContext http, PlatformDb db,
             CancellationToken cancellation) => GetBatch(id, WhatsApp, null, http, db, cancellation));
+    }
+
+    private static async Task<IResult> DeleteBatch(Guid id, HttpContext http, PlatformDb db,
+        TimeProvider clock, CancellationToken cancellation)
+    {
+        if (!IsChief(http)) return Results.StatusCode(403);
+        var actorId = AuthApi.User(http).Account.Id;
+        await using var tx = await db.Database.BeginTransactionAsync(cancellation);
+        var deleted = await db.TestCallBatches.Where(batch => batch.Id == id && batch.CreatedBy == actorId &&
+            (batch.Channel == PhoneCall || batch.Channel == WhatsApp)).ExecuteDeleteAsync(cancellation);
+        if (deleted == 0) return Results.NotFound();
+
+        AuthApi.Audit(db, actorId, "TestBatchDeleted", id.ToString(), clock.GetUtcNow());
+        await db.SaveChangesAsync(cancellation);
+        await tx.CommitAsync(cancellation);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> ListBatches(string? channel, int? page, HttpContext http,

@@ -457,7 +457,7 @@ internal static class VillageApi
         return Results.NoContent();
     }
 
-    private static Task Lock(PlatformDb db, int village) =>
+    internal static Task Lock(PlatformDb db, int village) =>
         db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(45120, {village})");
 
     private static Task<VillageReview?> Review(PlatformDb db, int id) => db.VillageReviews.SingleOrDefaultAsync(x => x.VillageId == id);

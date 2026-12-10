@@ -55,8 +55,10 @@ internal static class BrandingApi
         catch (InvalidDataException) { return Bad(ImageError); }
         catch (BadHttpRequestException) { return Bad(ImageError); }
 
-        var name = form["partyName"].ToString().Trim();
-        if (name.Length is < 1 or > 120 || name.Any(char.IsControl)) return Bad("Enter a party name of 1–120 characters.");
+        var name = form.TryGetValue("partyName", out var submittedName) ? submittedName.ToString().Trim() : null;
+        var removeName = form["removePartyName"].ToString() == "true";
+        if (name is not null && (removeName || name.Length is < 1 or > 120 || name.Any(char.IsControl)))
+            return Bad("Enter a party name of 1–120 characters or choose to remove it.");
         if (!Guid.TryParse(form["revision"].ToString(), out var revision)) return Bad("Reload the branding settings before saving.");
         var remove = form["removeLogo"].ToString() == "true";
         var file = form.Files.GetFile("logo");
@@ -76,7 +78,7 @@ internal static class BrandingApi
 
         var branding = await db.PartyBranding.SingleAsync(x => x.Id == SettingsId, cancellation);
         if (branding.Revision != revision) return Changed();
-        branding.PartyName = name;
+        if (removeName || name is not null) branding.PartyName = name;
         if (remove || logo is not null)
         {
             branding.Logo = logo;

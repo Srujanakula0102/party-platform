@@ -16,6 +16,7 @@ export function Administration({ t, language }: Props) {
   const [schemes, setSchemes] = useState<Scheme[]>([]);
   const [kind, setKind] = useState<Kind>('district');
   const [area, selectArea] = useState<Area | undefined>();
+  const [confirmAreaDeletion, setConfirmAreaDeletion] = useState(false);
   const [account, selectAccount] = useState<Account | undefined>();
   const [scheme, selectScheme] = useState<Scheme | undefined>();
   const [reset, setReset] = useState(false);
@@ -36,6 +37,38 @@ export function Administration({ t, language }: Props) {
     setReset(false);
     selectAccount(next);
     setDraftRole(next?.role ?? '');
+  }
+
+  function chooseArea(next?: Area) {
+    selectArea(next);
+    setConfirmAreaDeletion(false);
+    setError('');
+  }
+
+  function openTab(next: typeof tab) {
+    setTab(next);
+    setConfirmAreaDeletion(false);
+    setError('');
+  }
+
+  async function deleteArea(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!area || !confirmAreaDeletion || busy) return;
+    const confirmation = String(new FormData(event.currentTarget).get('confirmationName') ?? '').trim();
+    if (confirmation !== area.name && confirmation !== area.teluguName) {
+      setError(t('Type the exact area name to confirm deletion.', 'తొలగించడాన్ని నిర్ధారించడానికి ప్రాంతం పేరు యథాతథంగా టైప్ చేయండి.'));
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      await api(`/api/admin/areas/${kind}/${area.id}/delete`, { name: confirmation });
+      chooseArea();
+      setMessage(t('Area deleted.', 'ప్రాంతం తొలగించబడింది.'));
+      await load();
+    } catch (problem) { setError(errorText(problem, t)); }
+    finally { setBusy(false); }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -90,9 +123,9 @@ export function Administration({ t, language }: Props) {
   return (
     <section className="panel">
       <div className="tabs secondary-tabs">
-        <button className={tab === 'areas' ? 'active' : ''} onClick={() => setTab('areas')}>{t('Areas', 'ప్రాంతాలు')}</button>
-        <button className={tab === 'accounts' ? 'active' : ''} onClick={() => setTab('accounts')}>{t('Accounts', 'ఖాతాలు')}</button>
-        <button className={tab === 'schemes' ? 'active' : ''} onClick={() => setTab('schemes')}>{t('Schemes', 'పథకాలు')}</button>
+        <button className={tab === 'areas' ? 'active' : ''} disabled={busy} onClick={() => openTab('areas')}>{t('Areas', 'ప్రాంతాలు')}</button>
+        <button className={tab === 'accounts' ? 'active' : ''} disabled={busy} onClick={() => openTab('accounts')}>{t('Accounts', 'ఖాతాలు')}</button>
+        <button className={tab === 'schemes' ? 'active' : ''} disabled={busy} onClick={() => openTab('schemes')}>{t('Schemes', 'పథకాలు')}</button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       {message && <p className="notice" role="status">{message}</p>}
@@ -102,13 +135,13 @@ export function Administration({ t, language }: Props) {
           <div>
             {tab === 'areas' && <>
               <label>{t('Area type', 'ప్రాంతం రకం')}
-                <select value={kind} onChange={e => { setKind(e.target.value as Kind); selectArea(undefined); }}>
+                <select value={kind} disabled={busy} onChange={e => { setKind(e.target.value as Kind); chooseArea(); }}>
                   {Object.entries(names).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
               </label>
               <div className="record-list">
-                {areas?.map(row => <button key={row.id} className={area?.id === row.id ? 'selected' : ''}
-                  onClick={() => selectArea(row)}>{nameInLanguage(row, language)}</button>)}
+                {areas?.map(row => <button key={row.id} className={area?.id === row.id ? 'selected' : ''} disabled={busy}
+                  onClick={() => chooseArea(row)}>{nameInLanguage(row, language)}</button>)}
               </div>
             </>}
             {tab === 'accounts' && (
@@ -123,11 +156,24 @@ export function Administration({ t, language }: Props) {
                   onClick={() => selectScheme(row)}>{nameInLanguage(row, language)}<span>{row.active ? '' : t('Inactive', 'నిష్క్రియం')}</span></button>)}
               </div>
             )}
-            <button className="button secondary" onClick={() => { selectArea(undefined); chooseAccount(); selectScheme(undefined); }}>
+            <button className="button secondary" disabled={busy} onClick={() => { chooseArea(); chooseAccount(); selectScheme(undefined); }}>
               {t('New record', 'కొత్త రికార్డు')}
             </button>
           </div>
-          <form key={tab + kind + (area?.id ?? '') + (account?.id ?? '') + (scheme?.id ?? '') + reset} className="form-stack" onSubmit={save}>
+          {tab === 'areas' && area && confirmAreaDeletion ? <form key={`${kind}-${area.id}-delete`} className="inset form-stack" onSubmit={deleteArea}>
+            <h2>{t('Delete area', 'ప్రాంతాన్ని తొలగించండి')}</h2>
+            <p>{t('This permanently deletes the selected area.', 'ఇది ఎంచుకున్న ప్రాంతాన్ని శాశ్వతంగా తొలగిస్తుంది.')}</p>
+            <label>{t('Type the exact area name', 'ప్రాంతం పేరు యథాతథంగా టైప్ చేయండి')}
+              <span>{nameInLanguage(area, language)}</span>
+              <input name="confirmationName" required maxLength={120} autoFocus disabled={busy} />
+            </label>
+            <div className="actions">
+              <button className="button danger" disabled={busy}>{t('Confirm delete', 'తొలగింపును నిర్ధారించండి')}</button>
+              <button className="button secondary" type="button" disabled={busy} onClick={() => { setConfirmAreaDeletion(false); setError(''); }}>
+                {t('Cancel', 'రద్దు')}
+              </button>
+            </div>
+          </form> : <form key={tab + kind + (area?.id ?? '') + (account?.id ?? '') + (scheme?.id ?? '') + reset} className="form-stack" onSubmit={save}>
             {tab !== 'accounts' && <>
               <h2>{tab === 'areas' ? names[kind] : t('Scheme details', 'పథకం వివరాలు')}</h2>
               <label>{t('Name', 'పేరు')}<input required name="name" maxLength={120} defaultValue={tab === 'areas' ? area?.name : scheme?.name} /></label>
@@ -165,11 +211,15 @@ export function Administration({ t, language }: Props) {
             </>}
             <div className="actions">
               <button className="button primary" disabled={busy}>{t('Save', 'సేవ్')}</button>
+              {tab === 'areas' && area && <button className="button danger" type="button" disabled={busy}
+                onClick={() => { setConfirmAreaDeletion(true); setMessage(''); setError(''); }}>
+                {t('Delete area', 'ప్రాంతాన్ని తొలగించండి')}
+              </button>}
               {tab === 'accounts' && account && <button className="button secondary" type="button" onClick={() => setReset(!reset)}>
                 {reset ? t('Cancel', 'రద్దు') : t('Reset password', 'పాస్‌వర్డ్ రీసెట్')}
               </button>}
             </div>
-          </form>
+          </form>}
         </div>}
     </section>
   );
