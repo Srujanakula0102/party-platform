@@ -14,6 +14,8 @@ internal static class ChiefVoterPrint
         if (!ValidFilters(filter)) return Results.BadRequest(new { message = "Select valid dashboard filters." });
 
         var telugu = language == "te";
+        var color = BrandingApi.EffectiveThemeColor(await db.PartyBranding.Where(x => x.Id == BrandingApi.SettingsId)
+            .Select(x => x.ThemeColor).SingleAsync(cancellation));
         var rows = await (from voter in ChiefCallsApi.Candidates(db, filter)
                           join village in db.Villages on voter.VillageId equals village.Id
                           orderby village.Name, voter.Name, voter.Id
@@ -33,10 +35,14 @@ internal static class ChiefVoterPrint
             <title>{{title}}</title>
             <style>
               @page { size: A4; margin: 14mm; }
-              body { font: 14px "Segoe UI", "Nirmala UI", "Noto Sans Telugu", sans-serif; color: #1e2039; max-width: 850px; margin: 2rem auto; padding: 0 1rem; }
+              :root { --theme: {{color}}; --ink: color-mix(in srgb, var(--theme) 42%, #211429); }
+              body { font: 14px "Segoe UI", "Nirmala UI", "Noto Sans Telugu", sans-serif; color: #28212b; background: #f7f4ef; max-width: 850px; margin: 2rem auto; padding: 0 1rem; }
+              main { background: white; border: 1px solid #e2dbe1; border-radius: .8rem; padding: clamp(.85rem, 3vw, 1.75rem); }
+              .print-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; margin-bottom: 1rem; }
+              .print-toolbar p { margin: 0; font-weight: 650; }
               h1 { font-size: 1.55rem; margin: 0 0 .35rem; }
               header p { margin: 0 0 1rem; }
-              button { padding: .5rem .85rem; margin-bottom: 1rem; background: #761d74; color: white; font: inherit; border: 0; border-radius: .4rem; cursor: pointer; }
+              button { min-height: 2.75rem; padding: .5rem .85rem; background: var(--ink); color: white; font: inherit; border: 0; border-radius: .4rem; cursor: pointer; }
               table { width: 100%; border-collapse: collapse; table-layout: fixed; }
               th, td { border-bottom: 1px solid #c9c8d5; text-align: left; padding: .45rem .6rem; overflow-wrap: anywhere; }
               th { border-bottom: 2px solid #1e2039; }
@@ -44,12 +50,15 @@ internal static class ChiefVoterPrint
               th:nth-child(3) { width: 29%; }
               thead { display: table-header-group; }
               tr { break-inside: avoid; }
-              @media print { body { margin: 0; padding: 0; font-size: 10pt; } button { display: none; } }
+              @media print { body { background: white; margin: 0; padding: 0; font-size: 10pt; } main { padding: 0; border: 0; } .print-toolbar { display: none; } }
             </style>
             <body>
+            <div class="print-toolbar">
+              <p>{{Label("Filtered Voter Report — Print Preview", "ఫిల్టర్ చేసిన ఓటర్ల నివేదిక — ప్రింట్ ప్రివ్యూ")}}</p>
+              <button type="button" onclick="window.print()">{{Label("Print / Save as PDF", "ప్రింట్ / PDF గా సేవ్ చేయండి")}}</button>
+            </div>
             <main>
               <header><h1>{{title}}</h1><p>{{rows.Count}} {{Label("voter records", "ఓటరు రికార్డులు")}}</p></header>
-              <button type="button" onclick="window.print()">{{Label("Print / Save as PDF", "ప్రింట్ / PDF గా సేవ్ చేయండి")}}</button>
               <table><thead><tr><th scope="col">{{Label("Name", "పేరు")}}</th><th scope="col">{{Label("Phone number", "ఫోన్ నంబర్")}}</th><th scope="col">{{Label("Village", "గ్రామం")}}</th></tr></thead><tbody>
             """);
         if (rows.Count == 0)

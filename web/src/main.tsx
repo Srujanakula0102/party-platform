@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, ApiError, errorText, minimumPasswordLength, roleName, type Language, type Profile, type Translate } from './api';
 import { Administration } from './Administration';
@@ -7,8 +7,12 @@ import { LoadingSkeleton } from './LoadingSkeleton';
 import { AdminVillageProgress } from './AdminVillageProgress';
 import { PartyBrand, type Branding } from './PartyBrand';
 import { PartyPersonalization } from './PartyPersonalization';
+import { brandTheme } from './brandingTheme';
+import { WorkspaceNavigation } from './WorkspaceNavigation';
 import './style.css';
 import './admin-workspace.css';
+import './stitch-theme.css';
+import './stitch-screens.css';
 
 const ChiefDashboard = lazy(() => import('./ChiefDashboard'));
 const adminTabs = ['progress', 'villages', 'settings', 'personalization'] as const;
@@ -27,12 +31,31 @@ function adminHref(tab: AdminTab, villageId?: number) {
   return '/?' + params;
 }
 
+function PasswordField({ name, label, autoComplete, minLength, t }: {
+  name: string; label: string; autoComplete: string; minLength?: number; t: Translate;
+}) {
+  const id = useId();
+  const [visible, setVisible] = useState(false);
+  return <div className="password-control">
+    <label htmlFor={id}>{label}</label>
+    <div className="password-field">
+      <input id={id} name={name} type={visible ? 'text' : 'password'}
+        autoComplete={autoComplete} minLength={minLength} required />
+      <button type="button" aria-controls={id} aria-pressed={visible}
+        aria-label={t('Show password', 'పాస్‌వర్డ్ చూపించండి')} onClick={() => setVisible(!visible)}>
+        {visible ? t('Hide', 'దాచండి') : t('Show', 'చూపించండి')}
+      </button>
+    </div>
+  </div>;
+}
+
 function App() {
   const [language, setLanguage] = useState<Language>(() => localStorage.getItem('platform-language') === 'te' ? 'te' : 'en');
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
   const [adminView, setAdminView] = useState(adminLocation);
   const [branding, setBranding] = useState<Branding | null>(null);
+  const brandingVersion = useRef(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -45,10 +68,28 @@ function App() {
 
   useEffect(() => {
     const request = new AbortController();
-    api<Branding>('/api/branding', undefined, request.signal).then(value => {
-      if (!request.signal.aborted) setBranding(value);
-    }).catch(() => {});
-    return () => request.abort();
+    let pending = false;
+    const refresh = async () => {
+      if (pending || document.visibilityState === 'hidden') return;
+      pending = true;
+      const version = brandingVersion.current;
+      try {
+        const value = await api<Branding>('/api/branding', undefined, request.signal);
+        if (!request.signal.aborted && version === brandingVersion.current) {
+          setBranding(current => current?.revision === value.revision ? current : value);
+        }
+      } catch {
+        // Keep the current branding if a background refresh fails.
+      } finally { pending = false; }
+    };
+    void refresh();
+    const interval = window.setInterval(refresh, 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      request.abort();
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, []);
 
   useEffect(() => {
@@ -58,6 +99,11 @@ function App() {
   }, []);
 
   useEffect(() => { document.title = branding?.partyName || 'Party Platform'; }, [branding?.partyName]);
+
+  function changeBranding(value: Branding) {
+    brandingVersion.current += 1;
+    setBranding(value);
+  }
 
   function openAdmin(tab: AdminTab, villageId?: number) {
     const href = adminHref(tab, villageId);
@@ -113,16 +159,19 @@ function App() {
     setProfile(null);
   }
 
+  const appearance = brandTheme(branding?.themeColor);
+  const schemeMode = branding?.schemeHeadingMode ?? 'General';
   if (profile?.role === 'PartyChief' && !profile.mustChangePassword) {
-    return <Suspense fallback={<main className="layout"><LoadingSkeleton variant="dashboard"
+    return <div className="platform" style={appearance}><Suspense fallback={<main className="layout"><LoadingSkeleton variant="dashboard"
       label={t('Loading dashboard…', 'డ్యాష్‌బోర్డ్ లోడ్ అవుతోంది…')} /></main>}>
       <ChiefDashboard branding={branding} language={language} t={t} onLanguageChange={setLanguage}
         onSignOut={signOut} signingOut={signingOut} error={error} />
-    </Suspense>;
+    </Suspense></div>;
   }
 
   return (
-    <>
+    <div className="platform" data-auth-view={!loading && (!profile || profile.mustChangePassword)
+      ? profile ? 'password-setup' : 'sign-in' : undefined} style={appearance}>
       <header className="topbar">
         <div className="topbar-inner">
           <PartyBrand branding={branding} t={t} />
@@ -142,6 +191,10 @@ function App() {
       </div></main>
       : !profile || profile.mustChangePassword ? (
         <main className="auth-layout">
+          <aside className="auth-hero">
+            <h2>{t('Constituency operations', 'నియోజకవర్గ కార్యకలాపాలు')}</h2>
+            <p>{t('Manage villages and review constituency results.', 'గ్రామాలను నిర్వహించండి, నియోజకవర్గ ఫలితాలను చూడండి.')}</p>
+          </aside>
           <section className="auth-card">
             <h1>{profile ? t('Set a new password', 'కొత్త పాస్‌వర్డ్ సెట్ చేయండి') : t('Sign in', 'లాగిన్')}</h1>
             <p className="muted">{profile
@@ -149,12 +202,15 @@ function App() {
               : t('Use the mobile number and password provided by your administrator.', 'నిర్వాహకుడు ఇచ్చిన మొబైల్ నంబర్ మరియు పాస్‌వర్డ్ ఉపయోగించండి.')}</p>
             <form key={profile ? 'change' : 'login'} className="form-stack" onSubmit={submit}>
               {profile ? <>
-                <label>{t('Temporary password', 'తాత్కాలిక పాస్‌వర్డ్')}<input name="currentPassword" type="password" autoComplete="current-password" required /></label>
-                <label>{t('New password (at least 8 characters)', 'కొత్త పాస్‌వర్డ్ (కనీసం 8 అక్షరాలు)')}<input name="newPassword" type="password" autoComplete="new-password" required minLength={minimumPasswordLength} /></label>
-                <label>{t('Confirm new password', 'కొత్త పాస్‌వర్డ్ నిర్ధారించండి')}<input name="confirmPassword" type="password" autoComplete="new-password" required minLength={minimumPasswordLength} /></label>
+                <PasswordField label={t('Temporary password', 'తాత్కాలిక పాస్‌వర్డ్')}
+                  name="currentPassword" autoComplete="current-password" t={t} />
+                <PasswordField label={t('New password (at least 8 characters)', 'కొత్త పాస్‌వర్డ్ (కనీసం 8 అక్షరాలు)')}
+                  name="newPassword" autoComplete="new-password" minLength={minimumPasswordLength} t={t} />
+                <PasswordField label={t('Confirm new password', 'కొత్త పాస్‌వర్డ్ నిర్ధారించండి')}
+                  name="confirmPassword" autoComplete="new-password" minLength={minimumPasswordLength} t={t} />
               </> : <>
                 <label>{t('Mobile number', 'మొబైల్ నంబర్')}<input name="phone" type="tel" autoComplete="username" placeholder="+91" required /></label>
-                <label>{t('Password', 'పాస్‌వర్డ్')}<input name="password" type="password" autoComplete="current-password" required /></label>
+                <PasswordField label={t('Password', 'పాస్‌వర్డ్')} name="password" autoComplete="current-password" t={t} />
               </>}
               {error && <p className="error" role="alert">{error}</p>}
               <button className="button primary" disabled={busy || signingOut}>{profile ? t('Change password', 'పాస్‌వర్డ్ మార్చండి') : t('Sign in', 'లాగిన్')}</button>
@@ -164,9 +220,10 @@ function App() {
           </section>
         </main>
       ) : profile.role === 'Admin' ? (
-        <main className="layout admin-workspace">
-          <div className="admin-workspace-bar">
-            <nav aria-label={t('Admin workspace', 'నిర్వాహక కార్యస్థలం')}>
+        <div className="workspace-shell">
+          <aside className="workspace-rail admin-workspace-bar">
+            <span className="admin-account">{profile.displayName}</span>
+            <WorkspaceNavigation label={t('Admin workspace', 'నిర్వాహక కార్యస్థలం')} t={t}>
               {adminTabs.map(tab => {
                 const names = {
                   progress: t('Village progress', 'గ్రామాల పురోగతి'), villages: t('Villages', 'గ్రామాలు'),
@@ -179,27 +236,36 @@ function App() {
                     openAdmin(tab);
                   }}>{names[tab]}</a>;
               })}
-            </nav>
-            <span className="admin-account">{profile.displayName}</span>
-          </div>
+            </WorkspaceNavigation>
+          </aside>
+          <main className="layout admin-workspace">
           {error && <p className="error" role="alert">{error}</p>}
           <AdminVillageProgress active={adminView.tab === 'progress'} language={language} t={t}
             villageHref={id => adminHref('villages', id)} onVillage={id => openAdmin('villages', id)} />
           {adminView.tab === 'villages' && <VillageWorkspace key={adminView.villageId ?? 'all'} initialVillageId={adminView.villageId}
-            profile={profile} language={language} t={t} />}
-          {adminView.tab === 'settings' && <Administration language={language} t={t} />}
-          {adminView.tab === 'personalization' && <PartyPersonalization branding={branding} t={t} onChanged={setBranding} />}
-        </main>
+            profile={profile} language={language} t={t} schemeMode={schemeMode} />}
+          {adminView.tab === 'settings' && <Administration language={language} t={t} schemeMode={schemeMode} />}
+          {adminView.tab === 'personalization' && <PartyPersonalization branding={branding} t={t} onChanged={changeBranding} />}
+          </main>
+        </div>
       ) : (
-        <main className="layout">
+        <div className="workspace-shell">
+          <aside className="workspace-rail">
+            <span className="admin-account">{profile.displayName}</span>
+            <WorkspaceNavigation label={t('Village workspace', 'గ్రామ కార్యస్థలం')} t={t}>
+              <a href="#villages" aria-current="location">{t('Villages', 'గ్రామాలు')}</a>
+            </WorkspaceNavigation>
+          </aside>
+        <main className="layout field-workspace" id="villages">
           <div className="page-head">
             <div><p className="role-label">{roleName(profile.role, t)}</p><h1>{profile.displayName}</h1></div>
           </div>
           {error && <p className="error" role="alert">{error}</p>}
-          <VillageWorkspace profile={profile} language={language} t={t} />
+          <VillageWorkspace profile={profile} language={language} t={t} schemeMode={schemeMode} />
         </main>
+        </div>
       )}
-    </>
+    </div>
   );
 }
 

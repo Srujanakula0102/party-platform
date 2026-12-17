@@ -1,0 +1,144 @@
+@import '@fontsource-variable/bricolage-grotesque';
+@import '@fontsource/noto-sans-telugu/telugu-400.css';
+@import '@fontsource/noto-sans-telugu/telugu-600.css';
+
+.platform {
+  --canvas: #f7f4ef;
+  --ink: #28212b;
+  --muted: #5d535f;
+  --line: #e2dbe1;
+  --brand-color: #591b57;
+  --brand-on-color: #fff;
+  --brand-shade: #000;
+  --brand-tint: color-mix(in srgb, var(--brand-color) 8%, #fff);
+  --brand-overlay: color-mix(in srgb, var(--brand-color) 86%, var(--brand-shade));
+  --brand-ink: color-mix(in srgb, var(--brand-color) 42%, #211429);
+  --brand-strong: color-mix(in srgb, var(--brand-ink) 75%, #131017);
+  --primary: var(--brand-ink);
+  --surface: #fff;
+  --display-font: 'Bricolage Grotesque Variable', 'Noto Sans Telugu', system-ui, sans-serif;
+  min-height: 100dvh;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: 'DM Sans Variable', 'Noto Sans Telugu', system-ui, sans-serif;
+}
+.platform :is(h1, h2, h3) { font-family: var(--display-font); }
+.platform :focus-visible { outline-color: var(--brand-ink); }
+.platform :is(input, select, textarea) { border-color: var(--line); accent-color: var(--brand-ink); }
+.platform :is(.topbar, .workspace-rail, .auth-hero, .personalization-header, .admin-progress-feature) {
+  background-color: var(--brand-color);
+  color: var(--brand-on-color);
+}
+.platform :is(.topbar, .workspace-rail, .auth-hero) :focus-visible { outline-color: var(--brand-on-color); }
+.platform .topbar .button { color: inherit; border-color: currentColor; }
+.platform .topbar-inner { max-width: 100%; }
+.platform .brand-icon { background-color: var(--brand-overlay); color: inherit; }
+.platform .party-logo { background-color: #fff; }
+.platform .primary { background: var(--brand-ink); }
+.platform .primary:hover:not(:disabled) { background: var(--brand-strong); }
+.platform .secondary { color: var(--brand-ink); border-color: var(--line); }
+.platform .secondary:hover:not(:disabled) { background: var(--brand-tint); }
+.platform .tabs button.active, .platform .record-list button.selected {
+  color: var(--brand-ink); background: var(--brand-tint); border-color: var(--brand-ink);
+}
+.platform .inset, .platform .record-list button:not(.selected) {
+  background-color: #faf8f5; border-color: var(--line);
+}
+.platform .panel, .platform .voter-card, .platform .admin-surface { border-radius: .8rem; }
+.platform .voter-card { background: var(--surface); padding: clamp(.85rem, 2vw, 1.4rem); }
+.platform .loading-skeleton { --skeleton-base: var(--brand-tint); --skeleton-highlight: #f9f7f7; }
+.platform .record-list :is(button, span) { overflow-wrap: anywhere; }
+
+.auth-layout:has(.auth-hero) {
+  min-height: calc(100dvh - 4.5rem);
+  display: grid;
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+  align-items: stretch;
+  padding: 0;
+  place-items: stretch;
+}
+.auth-hero {
+  display: grid;
+  align-content: center;
+  gap: 1rem;
+  padding: clamp(1.5rem, 6vw, 6.5rem);
+  background-image: linear-gradient(var(--brand-overlay) 1px, transparent 1px),
+    linear-gradient(90deg, var(--brand-overlay) 1px, transparent 1px);
+  background-size: 3rem 3rem;
+}
+.auth-hero h2 { font-size: clamp(2.15rem, 5vw, 4.75rem); line-height: 1.03; letter-spacing: -.04em; }
+.auth-hero p { max-width: 27ch; font-size: 1.05rem; }
+.auth-layout:has(.auth-hero) .auth-card {
+  place-self: center;
+  width: min(calc(100% - 2rem), 29rem);
+  margin-block: 2rem;
+}
+.platform .auth-card { border: 1px solid var(--line); box-shadow: 0 12px 36px #2816380b; }
+.password-control { display: grid; gap: .25rem; }
+.password-field { display: flex; min-width: 0; }
+.password-field input { min-width: 0; border-start-end-radius: 0; border-end-end-radius: 0; }
+.password-field button {
+  flex: none; padding-inline: .65rem; border: 1px solid var(--line); border-inline-start: 0;
+  border-radius: 0 .44rem .44rem 0; background: var(--brand-tint); color: var(--brand-ink);
+}
+
+.workspace-shell {
+  display: grid;
+  grid-template-columns: clamp(11.5rem, 16vw, 15rem) minmax(0, 1fr);
+  align-items: stretch;
+  min-height: calc(100dvh - 4rem);
+}
+.workspace-shell > main { margin: 0; width: 100%; min-width: 0; max-width: 90rem; }
+.workspace-rail {
+  display: block;
+  padding: 1rem;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.workspace-rail .admin-account { display: block; color: inherit; margin: 0 .65rem .9rem; }
+.workspace-rail .workspace-navigation nav { display: grid; gap: .3rem; }
+.workspace-rail .workspace-navigation a {
+  display: flex; align-items: center; min-height: 2.75rem; padding: .45rem .75rem;
+  color: inherit; border-radius: .5rem; text-decoration: none; font-weight: 600;
+}
+.workspace-rail .workspace-navigation a:is(:hover,[aria-current]) { background: var(--brand-overlay); }
+.workspace-rail .workspace-navigation a[aria-current] { box-shadow: inset .15rem 0 currentColor; }
+.workspace-menu-toggle {
+  display: none;
+  min-height: 2.75rem; gap: .55rem; align-items: center;
+  padding: .35rem .7rem; border: 1px solid currentColor; border-radius: .5rem;
+  color: inherit; background: transparent; font-weight: 650;
+}
+.platform .admin-workspace { --admin-ink: var(--ink); --admin-muted: var(--muted); --admin-line: var(--line); --admin-paper: var(--surface); }
+.platform .admin-progress-feature :is(h2,p) { color: inherit; }
+.platform .admin-progress-track { background: var(--brand-overlay); }
+.platform .admin-progress-table thead,
+.platform .admin-progress-table tbody tr:hover,
+.platform .admin-progress-filters :is(input,select) { background-color: var(--brand-tint); }
+.branding-color-field { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; }
+.branding-color-field input[type='color'] { width: 5.25rem; min-height: 2.75rem; padding: .2rem; cursor: pointer; }
+.branding-color-field output { padding-bottom: .6rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.platform .admin-management > .admin-page-title { margin-bottom: 1rem; }
+.platform .admin-management .split { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); }
+.platform .village-picker { background: var(--brand-tint); }
+.platform .village-overview { margin-bottom: 1rem; }
+
+@media (max-width: 900px) {
+  .workspace-shell { grid-template-columns: minmax(0, 1fr); }
+  .workspace-rail { padding: .65rem 1rem; }
+  .workspace-rail .admin-account { display: none; }
+  .platform .workspace-navigation[data-open='false'] nav { display: none; }
+  .workspace-menu-toggle { display: inline-flex; }
+  .platform .workspace-navigation nav { margin-top: .45rem; }
+}
+@media (max-width: 720px) {
+  .auth-layout:has(.auth-hero) { grid-template-columns: minmax(0, 1fr); min-height: auto; }
+  .auth-hero { padding: 1.25rem 1rem; gap: .4rem; }
+  .auth-hero h2 { font-size: clamp(1.55rem, 6vw, 2.15rem); }
+  .auth-hero p { max-width: none; font-size: .88rem; }
+  .auth-layout:has(.auth-hero) .auth-card { margin-block: 1rem 2rem; }
+  .platform .admin-management .split { grid-template-columns: minmax(0, 1fr); }
+  .platform .topbar-inner { gap: .5rem; flex-wrap: wrap; }
+  .platform .toolbar { flex-shrink: 1; }
+}

@@ -352,6 +352,14 @@ namespace PartyPlatform.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("SchemeHeadingMode")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<string>("ThemeColor")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
                     b.HasKey("Id");
 
                     b.ToTable("PartyBranding");

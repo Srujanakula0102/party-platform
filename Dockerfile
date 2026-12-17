@@ -16,7 +16,8 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=backend /publish/ ./
 COPY --from=frontend /web/dist/ ./wwwroot/
+COPY render-start.sh /app/render-start.sh
 ENV ASPNETCORE_HTTP_PORTS=10000
 EXPOSE 10000
 USER app
-ENTRYPOINT ["dotnet", "server.dll"]
+ENTRYPOINT ["sh", "/app/render-start.sh"]

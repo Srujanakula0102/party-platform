@@ -9,8 +9,9 @@ import { ChiefChart } from './ChiefChart';
 import { ChiefPeople, chiefPeoplePath } from './ChiefPeople';
 import { LoadingSkeleton } from './LoadingSkeleton';
 import { ChiefCalls } from './ChiefCalls';
+import { WorkspaceNavigation } from './WorkspaceNavigation';
 import { ChiefBatchHistory } from './ChiefBatchHistory';
-import { PartyBrand, type Branding } from './PartyBrand';
+import { PartyBrand, schemeHeading, type Branding } from './PartyBrand';
 import './chief-dashboard.css';
 
 interface Named { id: number; name: string; teluguName: string | null }
@@ -70,7 +71,7 @@ function outreachFromLocation(): { channel: OutreachPage; query: string } | null
 const categories = [
   { value: 'Green', color: '#1b9668' },
   { value: 'Red', color: '#ce3e59' },
-  { value: 'Neutral', color: '#8a8fb5' },
+  { value: 'Neutral', color: '#2563a6' },
   { value: 'Unknown', color: '#8B6BA5' },
 ];
 const chartText = '#666b8f';
@@ -264,7 +265,9 @@ export default function ChiefDashboard({ branding, language, t, onLanguageChange
     ? nameInLanguage(options?.mandals.find(item => String(item.id) === applied.mandalId) ?? { name: '' }, language)
     : applied.districtId
       ? nameInLanguage(options?.districts.find(item => String(item.id) === applied.districtId) ?? { name: '' }, language)
-      : t('Constituency overview', 'నియోజకవర్గ సమీక్ష');
+      : '';
+  const dashboardHeading = t('Chief Dashboard', 'అధినేత డ్యాష్‌బోర్డ్');
+  const schemeMode = branding?.schemeHeadingMode ?? 'General';
 
   const chartRows = scoped ? labels.ages.map(([key, label]) => ({
     label, counts: dashboard!.age.filter(row => row.ageBand === key)
@@ -299,7 +302,7 @@ export default function ChiefDashboard({ branding, language, t, onLanguageChange
   ].join(' · ');
   const navigation = [
     ['chief-overview', t('Overview', 'సమీక్ష')], ['chief-villages', t('Villages', 'గ్రామాలు')],
-    ['chief-schemes', t('Schemes', 'పథకాలు')], ['chief-voters', t('Voters', 'ఓటర్లు')],
+    ['chief-schemes', schemeHeading(t, schemeMode)], ['chief-voters', t('Voters', 'ఓటర్లు')],
   ];
   const tools = <div className="chief-tools">
     <select aria-label={t('Language', 'భాష')} value={language} onChange={event => onLanguageChange(event.target.value as Language)}>
@@ -316,10 +319,16 @@ export default function ChiefDashboard({ branding, language, t, onLanguageChange
     }
   };
 
-  return <div className="chief-shell">
+  return <div className="chief-shell" data-screen={callsQuery?.channel === 'batches' ? 'batch-history'
+    : callsQuery ? (archiveReceipt ? 'receipt' : outreachChannel === 'whatsapp' ? 'bulk-whatsapp' : 'bulk-calls')
+      : peopleVillage !== null ? 'village-people' : 'chief-overview'}>
+    <header className="chief-topbar">
+      <PartyBrand branding={branding} t={t} className="chief-topbar-brand" />
+      {!subpage && <ChiefPeople villageId={null} language={language} t={t} onVillage={openVillage} schemeMode={schemeMode} />}
+      {tools}
+    </header>
     <aside className="chief-sidebar">
-      <PartyBrand branding={branding} t={t} className="chief-brand" />
-      <nav aria-label={t('Dashboard sections', 'డ్యాష్‌బోర్డ్ విభాగాలు')}>
+      <WorkspaceNavigation label={t('Dashboard sections', 'డ్యాష్‌బోర్డ్ విభాగాలు')} t={t}>
         {navigation.map(([target, label], index) => <a key={target} href={(subpage ? '/' : '') + '#' + target}
           aria-current={callsQuery === null && (peopleVillage === null ? section : 'chief-villages') === target ? 'location' : undefined} onClick={() => setSection(target)}>
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d={navigationIcons[index]} /></svg>{label}
@@ -331,7 +340,7 @@ export default function ChiefDashboard({ branding, language, t, onLanguageChange
         }}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8m0-5v5h5m4 0v5l3 2" /></svg>
           {t('Batch History', 'బ్యాచ్ చరిత్ర')}
         </a>
-      </nav>
+      </WorkspaceNavigation>
     </aside>
     <main className="chief-view" id="chief-overview">
     {signingOut && <LoadingSkeleton variant="progress" label={t('Signing out…', 'లాగ్ అవుట్ అవుతోంది…')} />}
@@ -346,9 +355,6 @@ export default function ChiefDashboard({ branding, language, t, onLanguageChange
           window.scrollTo(0, 0);
         }}>← {archiveReceipt ? t('Back to Batch History', 'బ్యాచ్ చరిత్రకు తిరిగి వెళ్లండి')
           : t('Back to overview', 'సమీక్షకు తిరిగి వెళ్లండి')}</a>
-        <div className="chief-tools">
-          {tools}
-        </div>
       </header>
       {error && <p className="chief-alert" role="alert">{error}</p>}
       {bulkOpen && <nav className="chief-actions chief-bulk-channels" aria-label={t('Bulk channels', 'బల్క్ ఛానళ్లు')}>
@@ -367,7 +373,8 @@ export default function ChiefDashboard({ branding, language, t, onLanguageChange
       {callsQuery.channel === 'batches' ? <ChiefBatchHistory query={callsQuery.query} language={language} t={t}
         onChange={params => goToOutreach('batches', params, true)}
         onReceipt={(channel, batch) => goToOutreach(channel, new URLSearchParams({ batch }), false, callsQuery.query)} />
-        : <ChiefCalls key={callsQuery.channel + callsQuery.query} channel={outreachChannel} query={callsQuery.query} language={language} t={t} />}
+        : <ChiefCalls key={callsQuery.channel + callsQuery.query} channel={outreachChannel} query={callsQuery.query}
+          language={language} t={t} schemeMode={schemeMode} />}
     </> : peopleVillage !== null ? <>
       <header className="chief-heading">
         <a className="chief-village-link" href="/#chief-villages" onClick={event => {
@@ -378,20 +385,16 @@ export default function ChiefDashboard({ branding, language, t, onLanguageChange
           setSection('chief-villages');
           setPeopleVillage(null);
         }}>← {t('Back to village results', 'గ్రామ ఫలితాలకు తిరిగి వెళ్లండి')}</a>
-        {tools}
       </header>
       {error && <p className="chief-alert" role="alert">{error}</p>}
-      <ChiefPeople key={peopleVillage} villageId={peopleVillage} language={language} t={t} onVillage={openVillage} />
+      <ChiefPeople key={peopleVillage} villageId={peopleVillage} language={language} t={t} onVillage={openVillage} schemeMode={schemeMode} />
     </> : <>
     <header className="chief-heading">
-      <div><p>{t('Party chief dashboard', 'పార్టీ అధినేత డ్యాష్‌బోర్డ్')}</p>
-        <h1>{title || t('Party Chief Dashboard', 'పార్టీ అధినేత డ్యాష్‌బోర్డ్')}</h1>
+      <div>{title && <p>{dashboardHeading}</p>}
+        <h1>{title || dashboardHeading}</h1>
         {scoped && <p>{nameInLanguage(scoped.district, language)} / {nameInLanguage(scoped.mandal, language)}</p>}
       </div>
-      {tools}
     </header>
-
-    <ChiefPeople villageId={null} language={language} t={t} onVillage={openVillage} />
 
     <section className="chief-filter-panel" aria-label={t('Dashboard filters', 'డ్యాష్‌బోర్డ్ ఫిల్టర్లు')}>
       <fieldset>
@@ -409,7 +412,7 @@ export default function ChiefDashboard({ branding, language, t, onLanguageChange
       <fieldset>
         <legend className="sr-only">{t('Voter and household filters', 'ఓటరు మరియు కుటుంబ ఫిల్టర్లు')}</legend>
         <div className="chief-filters">
-          <FilterSelect label={t('Scheme', 'పథకం')} value={applied.scheme} onChange={value => filter('scheme', value)}
+          <FilterSelect label={schemeHeading(t, schemeMode, t('Scheme', 'పథకం'))} value={applied.scheme} onChange={value => filter('scheme', value)}
             options={[[ '', t('All schemes', 'అన్ని పథకాలు') ], ...geography(options?.schemes), ['none', t('No scheme', 'పథకం లేదు')]]} />
           <FilterSelect label={t('Age group', 'వయస్సు వర్గం')} value={applied.ageBand} onChange={value => filter('ageBand', value)}
             options={[[ '', t('All ages', 'అన్ని వయస్సులు') ], ...labels.ages]} />
@@ -449,7 +452,17 @@ export default function ChiefDashboard({ branding, language, t, onLanguageChange
     {loading && <LoadingSkeleton variant="dashboard" label={t('Loading dashboard…', 'డ్యాష్‌బోర్డ్ లోడ్ అవుతోంది…')} />}
 
     {ready && <>
-        <div className="chief-panels">
+        <div className="chief-metrics chief-overview-metrics">
+          <div className="chief-metric"><div>{t('Finalized villages in scope', 'పరిధిలో ఖరారైన గ్రామాలు')}
+            <div className="chief-coverage" aria-hidden="true">
+              {Array.from({ length: coverageBlocks }, (_, index) =>
+                <i key={index} className={index < filledBlocks ? 'filled' : undefined} />)}
+            </div></div>
+            <strong>{integer.format(dashboard.finalizedVillages)}<small>/{integer.format(dashboard.totalVillages)}</small></strong></div>
+          <div className="chief-metric"><span>{t('Matching voters', 'సరిపోలిన ఓటర్లు')}</span><strong>{integer.format(total)}</strong></div>
+          <div className="chief-metric"><span>{t('Matching households', 'సరిపోలిన కుటుంబాలు')}</span><strong>{integer.format(dashboard.householdCount)}</strong></div>
+        </div>
+        <div className="chief-panels chief-overview-analytics">
           <section className="chief-panel chief-hero">
             <h2>{t('Party status mix', 'పార్టీ స్థితుల పంపిణీ')}</h2>
             <p className="chief-subtitle">{scopeText}</p>
@@ -478,16 +491,6 @@ export default function ChiefDashboard({ branding, language, t, onLanguageChange
               ? <><b>{labels.party[ranking[0].value]}</b> {t(`leads by ${integer.format(lead)} ${lead === 1 ? 'voter' : 'voters'}.`, `${integer.format(lead)} ఓట్ల ఆధిక్యంలో ఉంది.`)}</>
               : t('The leading party statuses are tied.', 'అత్యధిక ఓట్లు పొందిన పార్టీ స్థితులు సమంగా ఉన్నాయి.')}</p>
           </section>
-          <div className="chief-metrics">
-            <div className="chief-metric"><div>{t('Finalized villages in scope', 'పరిధిలో ఖరారైన గ్రామాలు')}
-              <div className="chief-coverage" aria-hidden="true">
-                {Array.from({ length: coverageBlocks }, (_, index) =>
-                  <i key={index} className={index < filledBlocks ? 'filled' : undefined} />)}
-              </div></div>
-              <strong>{integer.format(dashboard.finalizedVillages)}<small>/{integer.format(dashboard.totalVillages)}</small></strong></div>
-            <div className="chief-metric"><span>{t('Matching voters', 'సరిపోలిన ఓటర్లు')}</span><strong>{integer.format(total)}</strong></div>
-            <div className="chief-metric"><span>{t('Matching households', 'సరిపోలిన కుటుంబాలు')}</span><strong>{integer.format(dashboard.householdCount)}</strong></div>
-          </div>
           <section className="chief-panel">
             <div className="chief-panel-head">
               <div><h2>{scoped ? t('Party status by age', 'వయస్సు వారీగా పార్టీ స్థితి') : t('Village comparison', 'గ్రామాల పోలిక')}</h2>
@@ -530,7 +533,9 @@ export default function ChiefDashboard({ branding, language, t, onLanguageChange
           </section>
         </div>
 
-      <section className="chief-schemes" id="chief-schemes" aria-label={t('Scheme beneficiaries', 'పథక లబ్ధిదారులు')}>
+      <section className="chief-panel chief-scheme-section" id="chief-schemes" aria-labelledby="chief-scheme-heading">
+        <h2 id="chief-scheme-heading">{schemeHeading(t, schemeMode, t('Scheme coverage', 'పథకాల పరిధి'))}</h2>
+        <div className="chief-schemes">
         {dashboard.beneficiaries.length === 0 ? <p className="chief-panel chief-panel-empty">{t('No confirmed scheme beneficiaries for these filters.',
           'ఈ ఫిల్టర్లకు ధృవీకరించిన పథక లబ్ధిదారులు లేరు.')}</p> :
           [...dashboard.beneficiaries].sort((a, b) => b.households - a.households).map(row => {
@@ -541,6 +546,7 @@ export default function ChiefDashboard({ branding, language, t, onLanguageChange
                 <span><strong>{integer.format(row.voters)}</strong>{t('Voters', 'ఓటర్లు')}</span></div>
             </article>;
           })}
+        </div>
       </section>
 
       <section className="chief-panel chief-results" id="chief-villages" ref={resultsAnchor}>

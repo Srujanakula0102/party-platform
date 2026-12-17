@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, errorText, nameInLanguage, type Language, type Translate } from './api';
 import { LoadingSkeleton } from './LoadingSkeleton';
+import { schemeHeading, type SchemeHeadingMode } from './PartyBrand';
 
 interface PublishedAnswer { id: number; value: string | null }
 interface PublishedVoter {
@@ -20,20 +21,22 @@ interface Props {
   villageId: number;
   language: Language;
   t: Translate;
+  schemeMode: SchemeHeadingMode;
   onSaved?: () => void;
+  initiallyOpen?: boolean;
 }
 
 export function FinalizedVoterAnswers(props: Props) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(props.initiallyOpen ?? false);
   const { t, onSaved } = props;
-  return <details className="inset" onToggle={event => setOpen(event.currentTarget.open)}>
+  return <details className="panel finalized-answer-section" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>{onSaved ? t('Edit finalized voter answers', 'ఖరారైన ఓటరు సమాధానాలను మార్చండి')
       : t('View finalized voter answers', 'ఖరారైన ఓటరు సమాధానాలను చూడండి')}</summary>
     {open && <FinalizedAnswerPage {...props} />}
   </details>;
 }
 
-function FinalizedAnswerPage({ villageId, language, t, onSaved }: Props) {
+function FinalizedAnswerPage({ villageId, language, t, schemeMode, onSaved }: Props) {
   const path = `/api/villages/${villageId}/finalized-answers`;
   const [page, setPage] = useState(1);
   const [data, setData] = useState<AnswerPage | null>(null);
@@ -98,9 +101,10 @@ function FinalizedAnswerPage({ villageId, language, t, onSaved }: Props) {
   const conflict = error instanceof ApiError && error.status === 409;
 
   function answerField(answer: PublishedAnswer, label: string, options: string[], accessibleLabel: string) {
-    if (!onSaved) return <p>{label} <strong>{answer.value ? labels[answer.value] : notRecorded}</strong></p>;
+    if (!onSaved) return <p>{label} <strong data-party={answer.value ?? undefined}>{answer.value ? labels[answer.value] : notRecorded}</strong></p>;
     return <label>{label}
-      <select aria-label={accessibleLabel} value={edits[answer.id] ?? answer.value ?? ''} disabled={busy || conflict}
+      <select aria-label={accessibleLabel} data-party={edits[answer.id] ?? answer.value ?? undefined}
+        value={edits[answer.id] ?? answer.value ?? ''} disabled={busy || conflict}
         onChange={event => {
           const value = event.target.value;
           setEdits(current => ({ ...current, [answer.id]: value }));
@@ -123,14 +127,16 @@ function FinalizedAnswerPage({ villageId, language, t, onSaved }: Props) {
     </div>}
     {!data && error === null && <LoadingSkeleton variant="voters" label={t('Loading finalized answers…', 'ఖరారైన సమాధానాలు లోడ్ అవుతున్నాయి…')} />}
     {data?.voters.map(voter => <article key={voter.id} className="voter-card">
-      <h3>{voter.name}</h3>
+      <header className="voter-card-heading">
+        <span className="voter-initial" aria-hidden="true">{Array.from(voter.name)[0]}</span><h3>{voter.name}</h3>
+      </header>
       <p className="muted">{[voter.serialNo, voter.address].filter(Boolean).join(' · ')}</p>
       <div className="voter-fields">
         {voter.party && answerField(voter.party, t('Party status', 'పార్టీ స్థితి'),
           voter.party.value === 'Unknown' ? [...partyValues, 'Unknown'] : partyValues,
           t('Party status for ', 'పార్టీ స్థితి: ') + voter.name)}
         {voter.schemes.length > 0 && <details className="scheme-dropdown">
-          <summary>{t('Household schemes', 'కుటుంబ పథకాలు')}</summary>
+          <summary>{schemeHeading(t, schemeMode, t('Household schemes', 'కుటుంబ పథకాలు'))}</summary>
           <div className="scheme-options form-stack">
             {onSaved && <p className="muted">{t('These choices apply to everyone in this household.',
               'ఈ ఎంపికలు ఈ కుటుంబంలోని అందరికీ వర్తిస్తాయి.')}</p>}

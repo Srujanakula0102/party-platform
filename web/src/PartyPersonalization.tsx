@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, errorText, type Translate } from './api';
 import { LoadingSkeleton } from './LoadingSkeleton';
-import { PartyBrand, type Branding } from './PartyBrand';
+import { PartyBrand, schemeHeading, type Branding, type SchemeHeadingMode } from './PartyBrand';
+import { brandTheme, defaultThemeColor } from './brandingTheme';
 
 const imageLimit = 1024 * 1024;
 
@@ -21,11 +22,11 @@ export function PartyPersonalization({ branding, t, onChanged }: {
 
   useEffect(() => { if (!branding) void refresh(); }, []);
 
-  return <section className="admin-personalization">
+  return <section className="admin-personalization" data-screen="personalization">
     <header className="admin-page-title">
       <h1>{t('Personalization', 'వ్యక్తిగతీకరణ')}</h1>
-      <p>{t('Set the party name and logo shown on sign-in and in every workspace header.',
-        'లాగిన్ పేజీ మరియు ప్రతి కార్యస్థల హెడర్‌లో చూపే పార్టీ పేరు, లోగోను సెట్ చేయండి.')}</p>
+      <p>{t('Set the party name, logo, theme color, and shared scheme heading.',
+        'పార్టీ పేరు, లోగో, థీమ్ రంగు, అన్ని కార్యస్థలాలకు పథకాల శీర్షికను సెట్ చేయండి.')}</p>
     </header>
     {error && <div className="error" role="alert">
       <p>{error}</p><button className="button secondary" type="button" onClick={refresh}>{t('Try again', 'మళ్లీ ప్రయత్నించండి')}</button>
@@ -40,6 +41,10 @@ function BrandingForm({ branding, t, onChanged, refresh }: {
 }) {
   const [editing, setEditing] = useState(!branding.partyName && !branding.logoUrl);
   const [name, setName] = useState(branding.partyName ?? '');
+  const [themeColor, setThemeColor] = useState(branding.themeColor ?? defaultThemeColor);
+  const savedSchemeMode = branding.schemeHeadingMode ?? 'General';
+  const [schemeMode, setSchemeMode] = useState<SchemeHeadingMode>(savedSchemeMode);
+  const [revision, setRevision] = useState(branding.revision);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [remove, setRemove] = useState(false);
@@ -48,10 +53,11 @@ function BrandingForm({ branding, t, onChanged, refresh }: {
   const [fileError, setFileError] = useState('');
   const [problem, setProblem] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
-  const stale = problem instanceof ApiError && problem.status === 409;
+  const stale = editing && (revision !== branding.revision || (problem instanceof ApiError && problem.status === 409));
   const trimmedName = name.trim();
   const missingName = Boolean(branding.partyName) && !removeName && !trimmedName;
-  const changed = removeName || (Boolean(trimmedName) && trimmedName !== branding.partyName) || Boolean(file) || remove;
+  const changed = removeName || (Boolean(trimmedName) && trimmedName !== branding.partyName) || Boolean(file) || remove ||
+    themeColor !== (branding.themeColor ?? defaultThemeColor) || schemeMode !== savedSchemeMode;
 
   useEffect(() => {
     if (!file) { setPreview(null); return; }
@@ -69,7 +75,9 @@ function BrandingForm({ branding, t, onChanged, refresh }: {
     event.preventDefault();
     if (busy || stale || missingName || !changed || fileError || (file && !preview)) return;
     const data = new FormData();
-    data.set('revision', branding.revision);
+    data.set('revision', revision);
+    if (themeColor !== (branding.themeColor ?? defaultThemeColor)) data.set('themeColor', themeColor);
+    if (schemeMode !== savedSchemeMode) data.set('schemeHeadingMode', schemeMode);
     if (removeName) data.set('removePartyName', 'true');
     else if (trimmedName) data.set('partyName', trimmedName);
     if (file) data.set('logo', file);
@@ -80,15 +88,18 @@ function BrandingForm({ branding, t, onChanged, refresh }: {
     try {
       const next = await api<Branding>('/api/admin/branding', data);
       onChanged(next);
-      discardDraft(next.partyName);
+      discardDraft(next);
       setSaved(true);
     } catch (error) { setProblem(error); }
     finally { setBusy(false); }
   }
 
-  function discardDraft(partyName: string | null) {
+  function discardDraft(current: Branding) {
     setEditing(false);
-    setName(partyName ?? '');
+    setName(current.partyName ?? '');
+    setThemeColor(current.themeColor ?? defaultThemeColor);
+    setSchemeMode(current.schemeHeadingMode ?? 'General');
+    setRevision(current.revision);
     setFile(null);
     setPreview(null);
     setRemove(false);
@@ -124,30 +135,58 @@ function BrandingForm({ branding, t, onChanged, refresh }: {
         <input type="checkbox" checked={remove} disabled={busy} onChange={event => setRemove(event.target.checked)} />
         {t('Remove current logo', 'ప్రస్తుత లోగోను తొలగించండి')}
       </label>}
+      <div className="branding-color-field">
+        <label>{t('Theme color', 'థీమ్ రంగు')}
+          <input type="color" value={themeColor} disabled={busy}
+            onChange={event => setThemeColor(event.target.value)} />
+        </label>
+        <output>{themeColor.toUpperCase()}</output>
+        <button className="button secondary" type="button" disabled={busy || themeColor === defaultThemeColor}
+          onClick={() => setThemeColor(defaultThemeColor)}>{t('Use default color', 'డిఫాల్ట్ రంగు వాడండి')}</button>
+      </div>
+      <label>{t('Scheme heading', 'పథకాల శీర్షిక')}
+        <select value={schemeMode} disabled={busy} onChange={event => setSchemeMode(event.target.value as SchemeHeadingMode)}>
+          <option value="General">{t('General', 'సాధారణం')}</option>
+          <option value="Required">{t('Required', 'అవసరమైనవి')}</option>
+        </select>
+      </label>
+      <p className="admin-help">{schemeHeading(t, schemeMode)}</p>
       {fileError && <p className="error" role="alert">{fileError}</p>}
       {problem !== null && <div className="error" role="alert">
         <p>{errorText(problem, t)}</p>
         {stale && <button type="button" className="button secondary" onClick={refresh}>{t('Reload settings', 'సెట్టింగులను మళ్లీ లోడ్ చేయండి')}</button>}
       </div>}
+      {stale && problem === null && <p className="error" role="alert">
+        {t('Branding changed elsewhere. Cancel and reopen the editor to continue.',
+          'బ్రాండింగ్ వేరే చోట మార్చబడింది. కొనసాగించడానికి రద్దు చేసి మళ్లీ తెరవండి.')}
+      </p>}
       <div className="actions">
         <button className="button primary" disabled={busy || stale || !changed || missingName || Boolean(fileError) || Boolean(file && !preview)}>
           {busy ? t('Saving…', 'సేవ్ అవుతోంది…') : t('Save branding', 'బ్రాండింగ్ సేవ్ చేయండి')}
         </button>
-        <button className="button secondary" type="button" disabled={busy} onClick={() => discardDraft(branding.partyName)}>
+        <button className="button secondary" type="button" disabled={busy} onClick={() => discardDraft(branding)}>
           {t('Cancel', 'రద్దు')}
         </button>
       </div>
     </form> : <section className="admin-surface form-stack personalization-form">
       <h2>{t('Party identity', 'పార్టీ గుర్తింపు')}</h2>
       <p>{branding.partyName || t('Party Platform', 'పార్టీ ప్లాట్‌ఫారమ్')}</p>
+      <p>{t('Scheme heading', 'పథకాల శీర్షిక')} · {savedSchemeMode === 'Required'
+        ? t('Required', 'అవసరమైనవి') : t('General', 'సాధారణం')}</p>
       {saved && <p className="notice" role="status">{t('Party branding saved.', 'పార్టీ బ్రాండింగ్ సేవ్ అయింది.')}</p>}
-      <button className="button primary" type="button" onClick={() => { setSaved(false); setEditing(true); }}>
-        {t('Edit name and logo', 'పేరు మరియు లోగో మార్చండి')}
+      <button className="button primary" type="button" onClick={() => {
+        discardDraft(branding);
+        setSaved(false);
+        setEditing(true);
+      }}>
+        {t('Edit branding', 'బ్రాండింగ్ మార్చండి')}
       </button>
     </section>}
     <aside className="admin-surface personalization-preview">
-      <h2>{t('Header preview', 'హెడర్ ప్రివ్యూ')}</h2>
-      <div className="personalization-header"><PartyBrand branding={previewBrand} t={t} /></div>
+      <h2>{t('Live header preview', 'లైవ్ హెడర్ ప్రివ్యూ')}</h2>
+      <div className="personalization-header" style={brandTheme(editing ? themeColor : branding.themeColor)}>
+        <PartyBrand branding={previewBrand} t={t} />
+      </div>
     </aside>
   </div>;
 }

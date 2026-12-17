@@ -8,7 +8,6 @@
   flex: 0 0 var(--header-logo-size); width: var(--header-logo-size); height: var(--header-logo-size);
   padding: .16rem; object-fit: contain; background: #fff;
 }
-.chief-brand.party-brand .party-logo { flex-basis: var(--header-logo-size); height: var(--header-logo-size); background: #fff; }
 .toolbar { flex-shrink: 0; }
 
 body:has(.admin-workspace) { background: #f4f2ec; }
@@ -112,7 +111,7 @@ body:has(.admin-workspace) .topbar-inner { max-width: 88rem; }
   .admin-progress-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 560px) {
-  .topbar, .chief-brand { --party-logo-size: 2.75rem; }
+  .topbar { --party-logo-size: 2.75rem; }
   .admin-progress-table table { min-width: 0; }
   .admin-progress-table :is(td, th) { padding-inline: .8rem; }
   .admin-progress-table tr > :is(:nth-child(2), :nth-child(4)) { display: none; }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, errorText, nameInLanguage, type Language, type Translate } from './api';
 import { LoadingSkeleton } from './LoadingSkeleton';
 import { FinalizedVoterAnswers } from './FinalizedVoterAnswers';
+import type { SchemeHeadingMode } from './PartyBrand';
 
 interface Place { id: number; name: string; teluguName: string | null; mandal: string; district: string }
 interface Person { id: number; name: string; phoneNumber: string | null; age: number | null; village: Place }
@@ -11,8 +12,8 @@ export function chiefPeoplePath(villageId: number) {
   return '/chief/villages/' + villageId + '/people';
 }
 
-export function ChiefPeople({ villageId, language, t, onVillage }: {
-  villageId: number | null; language: Language; t: Translate;
+export function ChiefPeople({ villageId, language, t, onVillage, schemeMode }: {
+  villageId: number | null; language: Language; t: Translate; schemeMode: SchemeHeadingMode;
   onVillage: (id: number) => void;
 }) {
   const [input, setInput] = useState('');
@@ -55,7 +56,8 @@ export function ChiefPeople({ villageId, language, t, onVillage }: {
   const heading = villageId === null ? t('Search people', 'ఓటర్ల కోసం వెతకండి') :
     village ? nameInLanguage(village, language) : t('Village people', 'గ్రామ ఓటర్లు');
   const Heading = villageId === null ? 'h2' : 'h1';
-  return <section className="chief-panel chief-people">
+  return <section className={villageId === null ? 'chief-global-search' : 'chief-panel chief-people'}>
+    {villageId !== null && <p className="chief-breadcrumb">{t('Villages', 'గ్రామాలు')} / {t('People', 'ఓటర్లు')}</p>}
     <Heading>{heading}</Heading>
     {village && <p className="chief-subtitle">{village.district} / {village.mandal}</p>}
     <div className="chief-people-search" role="search" aria-label={heading}>
@@ -65,6 +67,8 @@ export function ChiefPeople({ villageId, language, t, onVillage }: {
           placeholder={t('Enter a name or phone number', 'పేరు లేదా ఫోన్ నంబర్ నమోదు చేయండి')} />
       </label>
     </div>
+    <div className={villageId === null ? 'chief-search-results' : 'chief-village-people-results'}
+      hidden={villageId === null && !query}>
     {!searchable && query && <p className="chief-subtitle">
       {t('Enter at least two characters to search across villages.', 'అన్ని గ్రామాల్లో వెతకడానికి కనీసం రెండు అక్షరాలు నమోదు చేయండి.')}
     </p>}
@@ -105,7 +109,8 @@ export function ChiefPeople({ villageId, language, t, onVillage }: {
         }}>{t('Next', 'తదుపరి')}</button>
       </div>}
     </>}
-    {villageId !== null && data?.finalized && <FinalizedVoterAnswers villageId={villageId} language={language} t={t} />}
+    {villageId !== null && data?.finalized && <FinalizedVoterAnswers villageId={villageId} language={language} t={t} schemeMode={schemeMode} />}
+    </div>
   </section>;
 }
 

@@ -101,7 +101,7 @@ internal static class ChiefCallsApi
             .Skip((selected - 1) * PageSize).Take(PageSize).ToListAsync(cancellation);
         var scope = await ResolveScope(db, filter, cancellation);
         await tx.CommitAsync(cancellation);
-        var trialNumber = TwilioTrialCalls.IsEnabled(environment, configuration) ? TwilioTrialCalls.ConfiguredDestination(configuration) : null;
+        var trialNumber = VonageTrialCalls.IsEnabled(environment, configuration) ? VonageTrialCalls.ConfiguredDestination(configuration) : null;
         return Results.Ok(new
         {
             matchingVoters, withPhone, missingPhone = matchingVoters - withPhone,

@@ -99,6 +99,8 @@ public sealed class PlatformDb(DbContextOptions<PlatformDb> options)
         var branding = model.Entity<PartyBranding>();
         branding.Property(x => x.PartyName).HasMaxLength(120);
         branding.Property(x => x.LogoMediaType).HasMaxLength(24);
+        branding.Property(x => x.ThemeColor).HasMaxLength(7);
+        branding.Property(x => x.SchemeHeadingMode).HasMaxLength(8);
         branding.Property(x => x.Revision).IsConcurrencyToken();
         branding.HasData(new PartyBranding { Id = BrandingApi.SettingsId });
         model.Entity<TestCallBatch>().Property(x => x.Channel).HasDefaultValue("PhoneCall");

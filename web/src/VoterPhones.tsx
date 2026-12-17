@@ -2,16 +2,18 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, errorText, type Translate } from './api';
 import { LoadingSkeleton } from './LoadingSkeleton';
 
-export function VoterPhoneField({ name, value, onChange, disabled, t }: {
-  name: string; value: string; onChange: (value: string) => void; disabled: boolean; t: Translate;
+export function VoterPhoneField({ name, value, savedPhone, onChange, disabled, t }: {
+  name: string; value: string; savedPhone: string | null; onChange: (value: string) => void; disabled: boolean; t: Translate;
 }) {
-  const invalid = value.trim() !== '' && !/^(?:\+91)?[6-9]\d{9}$/.test(value.replaceAll(' ', '').trim());
+  const savedDemoPhone = value === savedPhone && /^\+910000\d{6}$/.test(value);
+  const invalid = !savedDemoPhone && value.trim() !== '' && !/^(?:\+91)?[6-9]\d{9}$/.test(value.replaceAll(' ', '').trim());
   const help = t('Enter a 10-digit Indian mobile number, with or without +91.', 'దేశ కోడ్‌తో లేదా అది లేకుండా 10 అంకెల భారతీయ మొబైల్ నంబర్ నమోదు చేయండి.');
   return <label className="voter-phone-field">
     <span>{t('Phone number (optional)', 'ఫోన్ నంబర్ (ఐచ్ఛికం)')}</span>
     <input type="tel" aria-label={t('Phone number for ', 'ఫోన్ నంబర్: ') + name}
       autoComplete="off" value={value} disabled={disabled} maxLength={32} aria-invalid={invalid || undefined}
       ref={element => element?.setCustomValidity(invalid ? help : '')} onChange={event => onChange(event.target.value)} />
+    {savedDemoPhone && <small className="muted">{t('Demo phone number', 'నమూనా ఫోన్ నంబర్')}</small>}
     {invalid && <small className="muted">{help}</small>}
   </label>;
 }
@@ -85,7 +87,7 @@ export function FinalizedPhones({ path, t }: { path: string; t: Translate }) {
           const validPhone = /^(?:\+91)?[6-9]\d{9}$/.test(edit.phoneNumber.replaceAll(' ', '').trim());
           return <article className="voter-card" key={person.id}>
           <strong>{person.name}</strong><p className="muted">{person.address}</p>
-          <VoterPhoneField name={person.name} value={edit.phoneNumber} disabled={busy} t={t}
+          <VoterPhoneField name={person.name} value={edit.phoneNumber} savedPhone={person.phoneNumber} disabled={busy} t={t}
             onChange={phoneNumber => setEdits(current => ({ ...current, [person.id]: { phoneNumber, voiceCallConsent: false } }))} />
           <label><input type="checkbox" checked={edit.voiceCallConsent} disabled={busy || !validPhone}
             onChange={event => {

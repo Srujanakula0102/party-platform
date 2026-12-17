@@ -72,7 +72,7 @@ export function AdminVillageProgress({ active, language, t, villageHref, onVilla
     onVillage(id);
   }
 
-  return <section className="admin-village-progress" hidden={!active}>
+  return <section className="admin-village-progress" data-screen="village-progress" hidden={!active}>
     <header className="admin-page-title admin-progress-heading">
       <div><h1>{t('Village progress', 'గ్రామాల పురోగతి')}</h1>
         <p>{t('Track each village from voter import to final results.', 'ఓటరు జాబితా దిగుమతి నుండి తుది ఫలితాల వరకు ప్రతి గ్రామాన్ని గమనించండి.')}</p></div>
@@ -84,8 +84,8 @@ export function AdminVillageProgress({ active, language, t, villageHref, onVilla
     {loading && villages === null && <LoadingSkeleton variant="dashboard" label={t('Loading village progress…', 'గ్రామాల పురోగతి లోడ్ అవుతోంది…')} />}
     {villages !== null && <>
       <div className="admin-progress-overview">
-        <section className="admin-progress-feature" aria-label={t('Finalization progress', 'ఖరారు పురోగతి')}>
-          <div className="admin-progress-figure"><h2>{t('Finalization progress', 'ఖరారు పురోగతి')}</h2><strong>{number.format(percent)}<small>%</small></strong></div>
+        <section className="admin-progress-feature admin-progress-inline" aria-label={t('Finalization progress', 'ఖరారు పురోగతి')}>
+          <div className="admin-progress-figure"><h2>{t('Finalization progress', 'ఖరారు పురోగతి')}</h2><strong>{number.format(percent)}%</strong></div>
           <div className="admin-progress-track" aria-hidden="true">{scoped.length > 0 && stages.map(value => <span
             key={value} data-stage={value} style={{ flexGrow: totals[value] }} hidden={totals[value] === 0} />)}</div>
           <p>{t(`${number.format(totals.Finalized)} of ${number.format(scoped.length)} villages finalized`,
@@ -99,7 +99,7 @@ export function AdminVillageProgress({ active, language, t, villageHref, onVilla
         </div>
       </div>
       <section className="admin-surface admin-progress-list">
-        <div className="admin-list-header"><h2>{t('Villages', 'గ్రామాలు')}</h2>
+        <div className="admin-list-header"><h2>{t('Village status directory', 'గ్రామ స్థితుల జాబితా')}</h2>
           <span role="status">{number.format(results.length)} {t('matching', 'సరిపోలినవి')}</span>
         </div>
         <div className="admin-progress-filters">

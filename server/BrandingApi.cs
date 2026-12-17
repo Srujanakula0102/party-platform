@@ -9,12 +9,15 @@ public sealed class PartyBranding
     public string? PartyName { get; set; }
     public byte[]? Logo { get; set; }
     public string? LogoMediaType { get; set; }
+    public string? ThemeColor { get; set; }
+    public string? SchemeHeadingMode { get; set; }
     public Guid Revision { get; set; }
 }
 
 internal static class BrandingApi
 {
     internal const int SettingsId = 1;
+    internal const string DefaultThemeColor = "#591b57";
     private const int LogoLimit = 1024 * 1024;
     private const string ImageError = "Choose a PNG, JPEG, or WebP image up to 1 MB.";
 
@@ -29,8 +32,8 @@ internal static class BrandingApi
     private static async Task<IResult> Read(PlatformDb db, CancellationToken cancellation)
     {
         var branding = await db.PartyBranding.Where(x => x.Id == SettingsId)
-            .Select(x => new { x.PartyName, x.LogoMediaType, x.Revision }).SingleAsync(cancellation);
-        return Metadata(branding.PartyName, branding.LogoMediaType, branding.Revision);
+            .Select(x => new { x.PartyName, x.LogoMediaType, x.ThemeColor, x.SchemeHeadingMode, x.Revision }).SingleAsync(cancellation);
+        return Metadata(branding.PartyName, branding.LogoMediaType, branding.ThemeColor, branding.SchemeHeadingMode, branding.Revision);
     }
 
     private static async Task<IResult> ReadLogo(PlatformDb db, HttpContext http, CancellationToken cancellation)
@@ -59,6 +62,12 @@ internal static class BrandingApi
         var removeName = form["removePartyName"].ToString() == "true";
         if (name is not null && (removeName || name.Length is < 1 or > 120 || name.Any(char.IsControl)))
             return Bad("Enter a party name of 1–120 characters or choose to remove it.");
+        var themeColor = form.TryGetValue("themeColor", out var submittedColor) ? submittedColor.ToString().Trim() : null;
+        if (themeColor is not null && (submittedColor.Count != 1 || !IsThemeColor(themeColor)))
+            return Bad("Choose a theme color in #RRGGBB format.");
+        var schemeHeadingMode = form.TryGetValue("schemeHeadingMode", out var submittedMode) ? submittedMode.ToString() : null;
+        if (schemeHeadingMode is not null && (submittedMode.Count != 1 || schemeHeadingMode is not ("General" or "Required")))
+            return Bad("Choose General or Required for the scheme heading.");
         if (!Guid.TryParse(form["revision"].ToString(), out var revision)) return Bad("Reload the branding settings before saving.");
         var remove = form["removeLogo"].ToString() == "true";
         var file = form.Files.GetFile("logo");
@@ -79,6 +88,8 @@ internal static class BrandingApi
         var branding = await db.PartyBranding.SingleAsync(x => x.Id == SettingsId, cancellation);
         if (branding.Revision != revision) return Changed();
         if (removeName || name is not null) branding.PartyName = name;
+        if (themeColor is not null) branding.ThemeColor = themeColor.ToLowerInvariant();
+        if (schemeHeadingMode is not null) branding.SchemeHeadingMode = schemeHeadingMode;
         if (remove || logo is not null)
         {
             branding.Logo = logo;
@@ -88,7 +99,7 @@ internal static class BrandingApi
         AuthApi.Audit(db, AuthApi.User(http).Account.Id, "PartyBrandingUpdated", SettingsId.ToString(), clock.GetUtcNow());
         try { await db.SaveChangesAsync(cancellation); }
         catch (DbUpdateConcurrencyException) { return Changed(); }
-        return Metadata(branding.PartyName, branding.LogoMediaType, branding.Revision);
+        return Metadata(branding.PartyName, branding.LogoMediaType, branding.ThemeColor, branding.SchemeHeadingMode, branding.Revision);
     }
 
     private static string? LogoType(ReadOnlySpan<byte> data)
@@ -100,9 +111,17 @@ internal static class BrandingApi
         return null;
     }
 
-    private static IResult Metadata(string? partyName, string? logoType, Guid revision) => Results.Ok(new
+    private static bool IsThemeColor(string color) =>
+        color.Length == 7 && color[0] == '#' && color.Skip(1).All(char.IsAsciiHexDigit);
+
+    internal static string EffectiveThemeColor(string? color) =>
+        color is not null && IsThemeColor(color) ? color : DefaultThemeColor;
+
+    private static IResult Metadata(string? partyName, string? logoType, string? themeColor, string? schemeHeadingMode,
+        Guid revision) => Results.Ok(new
     {
-        partyName, logoUrl = logoType is null ? null : $"/api/branding/logo?v={revision:N}", revision
+        partyName, logoUrl = logoType is null ? null : $"/api/branding/logo?v={revision:N}",
+        themeColor = EffectiveThemeColor(themeColor), schemeHeadingMode = schemeHeadingMode ?? "General", revision
     });
 
     private static IResult Bad(string message) => Results.BadRequest(new { message });

@@ -86,20 +86,18 @@ export function ChiefBatchHistory({ query, language, t, onChange, onReceipt }: {
     onReceipt(batch.channel === 'PhoneCall' ? 'calls' : 'whatsapp', batch.id);
   }
 
-  return <section className="chief-panel chief-calls chief-batch-history">
+  return <section className="chief-calls chief-batch-history">
     <div className="chief-panel-head">
       <div>
         <h1>{t('Batch History', 'బ్యాచ్ చరిత్ర')}</h1>
         <p>{t('Your test batches are listed newest first. Times are shown in IST.', 'మీ పరీక్ష బ్యాచ్‌లలో కొత్తవి ముందుగా కనిపిస్తాయి. సమయం ISTలో చూపబడుతుంది.')}</p>
       </div>
-      <label>
-        <span>{t('Channel', 'ఛానల్')}</span>
-        <select aria-label={t('Channel', 'ఛానల్')} value={channel} disabled={deleting} onChange={event => change(event.target.value)}>
-          <option value="">{t('All channels', 'అన్ని ఛానళ్లు')}</option>
-          <option value="PhoneCall">{t('Phone Calls', 'ఫోన్ కాల్స్')}</option>
-          <option value="WhatsApp">{t('WhatsApp', 'వాట్సాప్')}</option>
-        </select>
-      </label>
+    </div>
+    <div className="chief-panel chief-history-filters" role="group" aria-label={t('Channel', 'ఛానల్')}>
+      {([['', t('All channels', 'అన్ని ఛానళ్లు')], ['PhoneCall', t('Phone Calls', 'ఫోన్ కాల్స్')],
+        ['WhatsApp', t('WhatsApp', 'వాట్సాప్')]] as const).map(([value, label]) =>
+        <button key={value} type="button" className={'button ' + (channel === value ? 'chief-primary' : 'secondary')}
+          aria-pressed={channel === value} disabled={deleting} onClick={() => change(value)}>{label}</button>)}
     </div>
     {deleted && <p className="notice" role="status">{t('Test batch deleted.', 'పరీక్ష బ్యాచ్ తొలగించబడింది.')}</p>}
     {deleteProblem !== null && <p className="chief-alert" role="alert">{errorText(deleteProblem, t)}</p>}
@@ -113,7 +111,7 @@ export function ChiefBatchHistory({ query, language, t, onChange, onReceipt }: {
     {data && <>
       {data.batches.length === 0 ? <p className="chief-subtitle" role="status">
         {t('No test batches on this page.', 'ఈ పేజీలో పరీక్ష బ్యాచ్‌లు లేవు.')}
-      </p> : <div className="chief-table-wrap"><table>
+      </p> : <div className="chief-panel chief-history-table"><div className="chief-table-wrap"><table>
         <thead><tr>
           <th scope="col">{t('Date and time', 'తేదీ మరియు సమయం')}</th><th scope="col">{t('Channel', 'ఛానల్')}</th>
           <th scope="col">{t('Matching voters', 'సరిపోలిన ఓటర్లు')}</th><th scope="col">{t('Unique numbers', 'ప్రత్యేక నంబర్లు')}</th>
@@ -145,7 +143,7 @@ export function ChiefBatchHistory({ query, language, t, onChange, onReceipt }: {
             </div>}</td>
           </tr>;
         })}</tbody>
-      </table></div>}
+      </table></div></div>}
       {(data.page > 1 || data.hasNext) && <div className="chief-chart-nav chief-people-pages">
         <button type="button" className="button secondary" disabled={deleting || data.page <= 1}
           onClick={() => change(channel, data.page - 1)}>{t('Previous', 'మునుపటి')}</button>

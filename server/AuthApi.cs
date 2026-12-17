@@ -43,6 +43,11 @@ internal static class AuthApi
             await next(http);
             return;
         }
+        if (safe && http.Request.Path.StartsWithSegments(VonageTestAudio.Route))
+        {
+            await next(http);
+            return;
+        }
 
         var db = http.RequestServices.GetRequiredService<PlatformDb>();
         var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();

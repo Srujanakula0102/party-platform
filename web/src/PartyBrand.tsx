@@ -1,9 +1,17 @@
 import { useState } from 'react';
 import type { Translate } from './api';
 
+export type SchemeHeadingMode = 'General' | 'Required';
+
+export function schemeHeading(t: Translate, mode: SchemeHeadingMode, general = t('Schemes', 'పథకాలు')) {
+  return mode === 'Required' ? t('Schemes the voter needs', 'ఓటరుకు అవసరమైన పథకాలు') : general;
+}
+
 export interface Branding {
   partyName: string | null;
   logoUrl: string | null;
+  themeColor?: string;
+  schemeHeadingMode?: SchemeHeadingMode;
   revision: string;
 }
 

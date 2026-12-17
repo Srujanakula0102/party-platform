@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, errorText, minimumPasswordLength, nameInLanguage, roleName, roles, type Language, type Role, type Translate } from './api';
 import { LoadingSkeleton } from './LoadingSkeleton';
+import { schemeHeading, type SchemeHeadingMode } from './PartyBrand';
 
 type Kind = 'district' | 'mandal' | 'village';
 interface Area { id: number; name: string; teluguName?: string | null; districtId?: number; mandalId?: number }
@@ -8,13 +9,15 @@ interface Account { id: string; displayName: string; phoneNumber: string; role: 
   districtId?: number; mandalId?: number; villageId?: number }
 interface Scheme { id: number; name: string; teluguName?: string | null; active: boolean }
 interface Setup { districts: Area[]; mandals: Area[]; villages: Area[]; accounts: Account[] }
-interface Props { t: Translate; language: Language }
+interface Props { t: Translate; language: Language; schemeMode: SchemeHeadingMode }
 
-export function Administration({ t, language }: Props) {
+export function Administration({ t, language, schemeMode }: Props) {
   const [tab, setTab] = useState<'areas' | 'accounts' | 'schemes'>('areas');
   const [setup, setSetup] = useState<Setup | null>(null);
   const [schemes, setSchemes] = useState<Scheme[]>([]);
   const [kind, setKind] = useState<Kind>('district');
+  const [districtFilter, setDistrictFilter] = useState('');
+  const [mandalFilter, setMandalFilter] = useState('');
   const [area, selectArea] = useState<Area | undefined>();
   const [confirmAreaDeletion, setConfirmAreaDeletion] = useState(false);
   const [account, selectAccount] = useState<Account | undefined>();
@@ -115,52 +118,96 @@ export function Administration({ t, language }: Props) {
   }
 
   const names: Record<Kind, string> = { district: t('District', 'జిల్లా'), mandal: t('Mandal', 'మండలం'), village: t('Village', 'గ్రామం') };
-  const areas = kind === 'district' ? setup?.districts : kind === 'mandal' ? setup?.mandals : setup?.villages;
   const parents = kind === 'mandal' ? setup?.districts : setup?.mandals;
+  const visibleMandals = setup?.mandals.filter(row => !districtFilter || String(row.districtId) === districtFilter) ?? [];
+  const visibleVillages = setup?.villages.filter(row => (!districtFilter || String(row.districtId) === districtFilter ||
+    visibleMandals.some(mandal => mandal.id === row.mandalId)) && (!mandalFilter || String(row.mandalId) === mandalFilter)) ?? [];
   const scopedAreas = draftRole === 'DistrictHead' ? setup?.districts : draftRole === 'MandalHead' ? setup?.mandals : setup?.villages;
   const needsScope = draftRole !== '' && draftRole !== 'Admin' && draftRole !== 'PartyChief';
+  const activeSchemes = schemes.filter(row => row.active).length;
+  const newRecord = () => { chooseArea(); chooseAccount(); selectScheme(undefined); };
+  const sectionLabels = { areas: t('Areas', 'ప్రాంతాలు'), accounts: t('Accounts', 'ఖాతాలు'), schemes: schemeHeading(t, schemeMode) };
 
   return (
-    <section className="panel">
+    <section className="admin-management" data-screen={'administration-' + tab}>
+      <header className="admin-page-title admin-progress-heading">
+        <div><p>{t('Administration', 'నిర్వహణ')}</p><h1>{sectionLabels[tab]}</h1></div>
+        <button type="button" className="button primary" disabled={busy} onClick={newRecord}>
+          {tab === 'areas' ? t('Add area', 'ప్రాంతం జోడించండి') : tab === 'accounts'
+            ? t('Create account', 'ఖాతా సృష్టించండి') : t('Add scheme', 'పథకం జోడించండి')}
+        </button>
+      </header>
       <div className="tabs secondary-tabs">
         <button className={tab === 'areas' ? 'active' : ''} disabled={busy} onClick={() => openTab('areas')}>{t('Areas', 'ప్రాంతాలు')}</button>
         <button className={tab === 'accounts' ? 'active' : ''} disabled={busy} onClick={() => openTab('accounts')}>{t('Accounts', 'ఖాతాలు')}</button>
-        <button className={tab === 'schemes' ? 'active' : ''} disabled={busy} onClick={() => openTab('schemes')}>{t('Schemes', 'పథకాలు')}</button>
+        <button className={tab === 'schemes' ? 'active' : ''} disabled={busy} onClick={() => openTab('schemes')}>{sectionLabels.schemes}</button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       {message && <p className="notice" role="status">{message}</p>}
       {busy && <LoadingSkeleton variant="progress" label={t('Saving settings…', 'సెట్టింగులు సేవ్ అవుతున్నాయి…')} />}
       {!setup ? (!error && <LoadingSkeleton variant="settings" label={t('Loading settings…', 'సెట్టింగులు లోడ్ అవుతున్నాయి…')} />) :
-        <div className="split">
-          <div>
+        <>
             {tab === 'areas' && <>
-              <label>{t('Area type', 'ప్రాంతం రకం')}
-                <select value={kind} disabled={busy} onChange={e => { setKind(e.target.value as Kind); chooseArea(); }}>
-                  {Object.entries(names).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-              </label>
-              <div className="record-list">
-                {areas?.map(row => <button key={row.id} className={area?.id === row.id ? 'selected' : ''} disabled={busy}
-                  onClick={() => chooseArea(row)}>{nameInLanguage(row, language)}</button>)}
+              <div className="area-directory">
+                {([
+                  ['district', setup.districts, districtFilter],
+                  ['mandal', visibleMandals, mandalFilter],
+                  ['village', visibleVillages, kind === 'village' ? area?.id : undefined],
+                ] as const).map(([level, rows, selected]) =>
+                  <section key={level} className="panel area-level">
+                    <h2>{names[level]}</h2>
+                    <div className="record-list">
+                      {rows.map(row => <button type="button" key={row.id} disabled={busy}
+                        className={String(row.id) === String(selected) ? 'selected' : ''} onClick={() => {
+                          setKind(level);
+                          if (level === 'district') { setDistrictFilter(String(row.id)); setMandalFilter(''); }
+                          if (level === 'mandal') setMandalFilter(String(row.id));
+                          chooseArea(row);
+                        }}>{nameInLanguage(row, language)}</button>)}
+                      {!rows.length && <p className="muted">{t('No areas to show.', 'చూపించడానికి ప్రాంతాలు లేవు.')}</p>}
+                    </div>
+                  </section>)}
               </div>
+              {(districtFilter || mandalFilter) && <button type="button" className="button secondary area-clear"
+                disabled={busy} onClick={() => { setDistrictFilter(''); setMandalFilter(''); chooseArea(); }}>
+                {t('Show all areas', 'అన్ని ప్రాంతాలను చూపించండి')}
+              </button>}
             </>}
+          {tab === 'schemes' && <dl className="directory-metrics">
+            <div><dt>{t('Total schemes', 'మొత్తం పథకాలు')}</dt><dd>{schemes.length}</dd></div>
+            <div><dt>{t('Active', 'క్రియాశీలం')}</dt><dd>{activeSchemes}</dd></div>
+            <div><dt>{t('Inactive', 'నిష్క్రియం')}</dt><dd>{schemes.length - activeSchemes}</dd></div>
+          </dl>}
+          <div className={tab === 'areas' ? 'admin-area-editor' : 'split admin-directory-split'}>
             {tab === 'accounts' && (
-              <div className="record-list">
-                {setup.accounts.map(row => <button key={row.id} className={account?.id === row.id ? 'selected' : ''}
-                  onClick={() => chooseAccount(row)}>{row.displayName}<span>{roleName(row.role, t)}{row.isEnabled ? '' : t(' · Disabled', ' · నిలిపివేయబడింది')}</span></button>)}
-              </div>
+              <section className="panel admin-directory">
+                <h2>{t('Account directory', 'ఖాతాల జాబితా')}</h2>
+                <div className="directory-scroll"><table>
+                  <thead><tr><th scope="col">{t('Name', 'పేరు')}</th><th scope="col">{t('Role', 'పాత్ర')}</th>
+                    <th scope="col">{t('Status', 'స్థితి')}</th></tr></thead>
+                  <tbody>{setup.accounts.map(row => <tr key={row.id} data-selected={account?.id === row.id}>
+                    <th scope="row"><button type="button" className="directory-link" onClick={() => chooseAccount(row)}>{row.displayName}</button></th>
+                    <td>{roleName(row.role, t)}</td><td><span className="directory-status" data-active={row.isEnabled}>
+                      {row.isEnabled ? t('Enabled', 'సక్రియం') : t('Disabled', 'నిలిపివేయబడింది')}</span></td>
+                  </tr>)}</tbody>
+                </table></div>
+              </section>
             )}
             {tab === 'schemes' && (
-              <div className="record-list">
-                {schemes.map(row => <button key={row.id} className={scheme?.id === row.id ? 'selected' : ''}
-                  onClick={() => selectScheme(row)}>{nameInLanguage(row, language)}<span>{row.active ? '' : t('Inactive', 'నిష్క్రియం')}</span></button>)}
-              </div>
+              <section className="panel admin-directory">
+                <h2>{schemeHeading(t, schemeMode, t('Welfare schemes directory', 'సంక్షేమ పథకాల జాబితా'))}</h2>
+                <div className="directory-scroll"><table>
+                  <thead><tr><th scope="col">{t('Name', 'పేరు')}</th><th scope="col">{t('Telugu name', 'తెలుగు పేరు')}</th>
+                    <th scope="col">{t('Status', 'స్థితి')}</th></tr></thead>
+                  <tbody>{schemes.map(row => <tr key={row.id} data-selected={scheme?.id === row.id}>
+                    <th scope="row"><button type="button" className="directory-link" onClick={() => selectScheme(row)}>{row.name}</button></th>
+                    <td>{row.teluguName || '—'}</td><td><span className="directory-status" data-active={row.active}>
+                      {row.active ? t('Active', 'క్రియాశీలం') : t('Inactive', 'నిష్క్రియం')}</span></td>
+                  </tr>)}</tbody>
+                </table></div>
+              </section>
             )}
-            <button className="button secondary" disabled={busy} onClick={() => { chooseArea(); chooseAccount(); selectScheme(undefined); }}>
-              {t('New record', 'కొత్త రికార్డు')}
-            </button>
-          </div>
-          {tab === 'areas' && area && confirmAreaDeletion ? <form key={`${kind}-${area.id}-delete`} className="inset form-stack" onSubmit={deleteArea}>
+          {tab === 'areas' && area && confirmAreaDeletion ? <form key={`${kind}-${area.id}-delete`} className="panel form-stack admin-directory-danger" onSubmit={deleteArea}>
             <h2>{t('Delete area', 'ప్రాంతాన్ని తొలగించండి')}</h2>
             <p>{t('This permanently deletes the selected area.', 'ఇది ఎంచుకున్న ప్రాంతాన్ని శాశ్వతంగా తొలగిస్తుంది.')}</p>
             <label>{t('Type the exact area name', 'ప్రాంతం పేరు యథాతథంగా టైప్ చేయండి')}
@@ -173,9 +220,15 @@ export function Administration({ t, language }: Props) {
                 {t('Cancel', 'రద్దు')}
               </button>
             </div>
-          </form> : <form key={tab + kind + (area?.id ?? '') + (account?.id ?? '') + (scheme?.id ?? '') + reset} className="form-stack" onSubmit={save}>
+          </form> : <form key={tab + kind + (area?.id ?? '') + (account?.id ?? '') + (scheme?.id ?? '') + reset} className="panel form-stack admin-edit-panel" onSubmit={save}>
             {tab !== 'accounts' && <>
-              <h2>{tab === 'areas' ? names[kind] : t('Scheme details', 'పథకం వివరాలు')}</h2>
+              <h2>{tab === 'areas' ? t('Area details', 'ప్రాంత వివరాలు') : schemeHeading(t, schemeMode,
+                t('Scheme details', 'పథకం వివరాలు'))}</h2>
+              {tab === 'areas' && !area && <label>{t('Area type', 'ప్రాంతం రకం')}
+                <select value={kind} disabled={busy} onChange={event => setKind(event.target.value as Kind)}>
+                  {Object.entries(names).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>}
               <label>{t('Name', 'పేరు')}<input required name="name" maxLength={120} defaultValue={tab === 'areas' ? area?.name : scheme?.name} /></label>
               <label>{t('Telugu name', 'తెలుగు పేరు')}<input name="teluguName" maxLength={120} defaultValue={(tab === 'areas' ? area?.teluguName : scheme?.teluguName) ?? ''} /></label>
               {tab === 'areas' && kind !== 'district' && (
@@ -220,7 +273,7 @@ export function Administration({ t, language }: Props) {
               </button>}
             </div>
           </form>}
-        </div>}
+        </div></>}
     </section>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useState, type ChangeEvent } from 'react';
 import { api, ApiError, errorText, nameInLanguage, type Language, type Translate } from './api';
 import { LoadingSkeleton } from './LoadingSkeleton';
 import { ChiefTrialCall } from './ChiefTrialCall';
+import { schemeHeading, type SchemeHeadingMode } from './PartyBrand';
 
 type Scope = Record<'district' | 'mandal' | 'village' | 'scheme', { name: string; teluguName: string | null } | null>;
 interface Preview {
@@ -19,6 +20,7 @@ interface Preview {
 type Outcome = 'Queued' | 'Completed' | 'Busy' | 'NoAnswer' | 'Failed';
 interface Receipt {
   id: string;
+  createdAt?: string;
   simulatedCalls: number | null;
   simulatedMessages: number | null;
   matchingVoters: number;
@@ -32,8 +34,8 @@ const audioLimit = 10 * 1024 * 1024;
 const messageLimit = 4096;
 const filterKeys = ['districtId', 'mandalId', 'villageId', 'schemeId', 'noScheme', 'ageBand', 'gender', 'status', 'from', 'to'];
 
-function AppliedFilters({ filters, scope, language, t }: {
-  filters: Record<string, string | number | boolean | null>; scope?: Scope; language: Language; t: Translate;
+function AppliedFilters({ filters, scope, language, t, schemeMode }: {
+  filters: Record<string, string | number | boolean | null>; scope?: Scope; language: Language; t: Translate; schemeMode: SchemeHeadingMode;
 }) {
   const labels: Record<string, [string, string]> = {
     Green: ['Green', 'ఆకుపచ్చ'], Red: ['Red', 'ఎరుపు'], Neutral: ['Neutral', 'తటస్థం'],
@@ -58,7 +60,8 @@ function AppliedFilters({ filters, scope, language, t }: {
     [t('District', 'జిల్లా'), named('district', t('All districts', 'అన్ని జిల్లాలు'))],
     [t('Mandal', 'మండలం'), named('mandal', t('All mandals', 'అన్ని మండలాలు'))],
     [t('Village', 'గ్రామం'), named('village', t('Combined villages', 'అన్ని గ్రామాలు'))],
-    [t('Scheme', 'పథకం'), String(filters.noScheme) === 'true' ? t('No scheme', 'పథకం లేదు') : named('scheme', t('All schemes', 'అన్ని పథకాలు'))],
+    [schemeHeading(t, schemeMode, t('Scheme', 'పథకం')), String(filters.noScheme) === 'true'
+      ? t('No scheme', 'పథకం లేదు') : named('scheme', t('All schemes', 'అన్ని పథకాలు'))],
     [t('Age group', 'వయస్సు వర్గం'), choice('ageBand', t('All ages', 'అన్ని వయస్సులు'))],
     [t('Gender', 'లింగం'), choice('gender', t('All genders', 'అన్ని లింగాలు'))],
     [t('Party status', 'పార్టీ స్థితి'), choice('status', t('All statuses', 'అన్ని స్థితులు'))],
@@ -70,8 +73,8 @@ function AppliedFilters({ filters, scope, language, t }: {
   </section>;
 }
 
-export function ChiefCalls({ channel, query, language, t }: {
-  channel: 'calls' | 'whatsapp'; query: string; language: Language; t: Translate;
+export function ChiefCalls({ channel, query, language, t, schemeMode }: {
+  channel: 'calls' | 'whatsapp'; query: string; language: Language; t: Translate; schemeMode: SchemeHeadingMode;
 }) {
   const whatsapp = channel === 'whatsapp';
   const testPath = '/api/chief/' + channel + '/test';
@@ -194,17 +197,16 @@ export function ChiefCalls({ channel, query, language, t }: {
   };
 
   return <>
-    <section className="chief-panel chief-calls">
-      <div className="chief-panel-head">
-        <div><h1>{whatsapp ? t('WhatsApp', 'వాట్సాప్') : t('Phone Calls', 'ఫోన్ కాల్స్')}</h1>
+    <section className="chief-calls">
+      <header className="chief-panel-head">
+        <div><h1>{receiptId ? (whatsapp ? t('WhatsApp Batch Receipt', 'వాట్సాప్ బ్యాచ్ రసీదు') : t('Call Batch Receipt', 'కాల్ బ్యాచ్ రసీదు'))
+          : whatsapp ? t('WhatsApp', 'వాట్సాప్') : t('Phone Calls', 'ఫోన్ కాల్స్')}</h1>
           <p>{whatsapp ? t('Test mode. No messages are sent.', 'పరీక్ష విధానం. సందేశాలు పంపబడవు.')
             : t('Bulk Calls runs in simulation mode.', 'బల్క్ కాల్స్ అనుకరణ విధానంలో నడుస్తాయి.')}</p>
         </div>
-      </div>
-      {!whatsapp && !fromBatch && !receipt && <ChiefTrialCall t={t} filters={search} page={page} loading={loading}
-        voters={preview && !loading && !problem ? preview.people.filter(person => person.canTestCall) : []} />}
+      </header>
       {(preview || receipt?.applied) && <AppliedFilters filters={receipt?.applied?.filters ?? Object.fromEntries(filters)}
-        scope={receipt?.applied?.scope ?? preview?.scope} language={language} t={t} />}
+        scope={receipt?.applied?.scope ?? preview?.scope} language={language} t={t} schemeMode={schemeMode} />}
       {receipt && !receipt.applied && !preview && <p className="chief-subtitle">
         {t('This older batch has no saved filter details.', 'ఈ పాత బ్యాచ్‌లో ఫిల్టర్ వివరాలు సేవ్ కాలేదు.')}
       </p>}
@@ -221,17 +223,22 @@ export function ChiefCalls({ channel, query, language, t }: {
       </div>}
       {!loading && !preview && !receipt && problem && <button type="button" className="button secondary"
         onClick={() => setRetry(value => value + 1)}>{t('Refresh', 'రిఫ్రెష్')}</button>}
-      {receipt && <div className="chief-call-receipt" role="status">
+      {receipt && <div className="chief-panel chief-call-receipt" role="status">
         <h2>{receipt.status === 'Simulating' ? t('Simulating test calls', 'పరీక్ష కాల్స్ అనుకరణ జరుగుతోంది')
           : t('Test batch complete', 'పరీక్ష బ్యాచ్ పూర్తయింది')}</h2>
-        <p><strong>{whatsapp ? receipt.simulatedMessages : receipt.simulatedCalls}</strong> {whatsapp
-          ? t('messages simulated', 'సందేశాలు అనుకరించబడ్డాయి') : t('calls simulated', 'కాల్స్ అనుకరించబడ్డాయి')}
-          {receipt.status === 'Simulating' && ` / ${receipt.totalCalls}`}
-          {' · '}{receipt.matchingVoters} {t('matching voters', 'సరిపోలిన ఓటర్లు')}</p>
+        <dl className="chief-call-counts">
+          <div><dt>{t('Matching voters', 'సరిపోలిన ఓటర్లు')}</dt><dd>{receipt.matchingVoters}</dd></div>
+          <div><dt>{whatsapp ? t('Messages simulated', 'సందేశాలు అనుకరించబడ్డాయి') : t('Calls simulated', 'కాల్స్ అనుకరించబడ్డాయి')}</dt>
+            <dd>{whatsapp ? receipt.simulatedMessages : receipt.simulatedCalls}</dd></div>
+          {receipt.totalCalls !== null && <div><dt>{t('Total calls', 'మొత్తం కాల్స్')}</dt><dd>{receipt.totalCalls}</dd></div>}
+          {receipt.progress && <div><dt>{t('Queued', 'వరుసలో ఉన్నవి')}</dt><dd>{receipt.progress.pending}</dd></div>}
+        </dl>
         <p>{whatsapp ? t('No messages were sent.', 'సందేశాలు పంపబడలేదు.') : t('No numbers were dialed.', 'ఏ నంబర్‌కూ కాల్ చేయలేదు.')}</p>
         <small>{t('Batch', 'బ్యాచ్')} {receipt.id}</small>
+        {receipt.createdAt && <time dateTime={receipt.createdAt}>{new Intl.DateTimeFormat(language === 'te' ? 'te-IN' : 'en-IN',
+          { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(receipt.createdAt))} IST</time>}
       </div>}
-      {receipt?.progress && <section aria-label={t('Simulated call outcomes', 'అనుకరించిన కాల్ ఫలితాలు')}>
+      {receipt?.progress && <section className="chief-panel" aria-label={t('Simulated call outcomes', 'అనుకరించిన కాల్ ఫలితాలు')}>
         <h2>{t('Simulated call outcomes', 'అనుకరించిన కాల్ ఫలితాలు')}</h2>
         <div className="chief-table-wrap"><table>
           <thead><tr><th scope="col">{t('Phone ending', 'ఫోన్ చివరి అంకెలు')}</th>
@@ -259,6 +266,12 @@ export function ChiefCalls({ channel, query, language, t }: {
           {t('Only valid numbers with recorded permission for voice calls enter the simulated batch.',
             'వాయిస్ కాల్స్ కోసం నమోదు చేసిన అనుమతి ఉన్న చెల్లుబాటు అయ్యే నంబర్లు మాత్రమే అనుకరణ బ్యాచ్‌లో చేరతాయి.')}
         </p>}
+      </>}
+      {!receiptId && <div className={'chief-launch-grid' + (!whatsapp || !preview?.uniquePhones ? ' single' : '')}>
+        {!whatsapp && <ChiefTrialCall t={t} />}
+        {preview && <>
+        <section className="chief-panel chief-launch">
+        <h2>{whatsapp ? t('WhatsApp message composer', 'వాట్సాప్ సందేశం') : t('Bulk call simulation', 'బల్క్ కాల్స్ అనుకరణ')}</h2>
         {preview.uniquePhones > 0 ? <div className="chief-call-controls">
           {whatsapp ? <label>{t('Message', 'సందేశం')}
             <textarea rows={4} maxLength={messageLimit} value={message} disabled={busy} onChange={event => {
@@ -294,7 +307,13 @@ export function ChiefCalls({ channel, query, language, t }: {
           </div>}
         </div> : <p className="chief-panel-empty">{whatsapp ? t('No matching voters have a phone number.', 'సరిపోలిన ఓటర్లకు ఫోన్ నంబర్లు లేవు.')
           : t('No matching numbers are eligible for this batch.', 'ఈ బ్యాచ్‌కు అర్హమైన నంబర్లు లేవు.')}</p>}
-      </>}
+        </section>
+        {whatsapp && preview.uniquePhones > 0 && <aside className="chief-panel chief-message-device">
+          <h2>{t('Message preview', 'సందేశ ప్రివ్యూ')}</h2>
+          <p className="chief-message-preview">{message.trim() || t('Your message will appear here.', 'మీ సందేశం ఇక్కడ కనిపిస్తుంది.')}</p>
+        </aside>}
+        </>}
+      </div>}
     </section>
     {!receipt && (preview || (loading && !fromBatch)) && <section className="chief-panel">
       <h2>{t('Matching voters', 'సరిపోలిన ఓటర్లు')}</h2>

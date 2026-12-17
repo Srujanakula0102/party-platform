@@ -41,6 +41,16 @@ Use the .NET 10 SDK, Node.js 24, and PostgreSQL 17. The existing development con
 
    Open the Local URL Vite prints. If dependencies are already installed, you can go straight to `npm.cmd run dev`. Vite sends API calls to the address in the server launch profile.
 
+## Editable local demo data
+
+The `seed-local-demo` server command adds fictional accounts, three demo schemes, and four demo villages from Siddipet and Karimnagar to the existing local PostgreSQL database. It runs only in Development against `party_platform` on local port `55439`. It requires a temporary password in the process environment variable `PARTY_PLATFORM_DEMO_TEMP_PASSWORD` and prints the demo login numbers.
+
+The villages cover awaiting import, ready for validation, validation in progress, and finalized results. Voter phone numbers start empty. Demo schemes can be edited in Administration and are inactive for new imports by default. They remain available on the seeded voter lists. If a Party Chief is already enabled, use that account to review the demo results.
+
+Demo records are labeled and appear alongside existing records in lists and totals. On the same local database, `extend-local-demo` adds eight voters per demo village, sample party and household scheme answers, and non-dialable phone numbers for demo voters without a number. It uses the existing Village Head accounts, with the same temporary-password environment variable required if an original demo head's temporary password has expired. Each seed command runs once, so reruns preserve later edits and deletions.
+
+After extending the demo, run `add-local-demo-voters` to add another 30 voters per demo village, with editable party and household scheme answers and non-dialable phone numbers. This batch preserves the existing accounts and review stages.
+
 ## Run one village through validation
 
 1. Sign in as the test Admin and choose a new password when prompted.
@@ -77,23 +87,42 @@ For WhatsApp, select **WhatsApp**, enter a typed message, select **Preview bulk 
 
 **Batch History** in the Party Chief sidebar lists the batches created by the signed-in Chief, newest first, with dates in IST. Filter by channel and select **View receipt** to see the counts and saved filters. Batches created before filter snapshots were introduced display a message that the details were unavailable.
 
-For a separate live test in the local Development profile, right-click the `server` project in Visual Studio and open **Manage User Secrets**. Add `Twilio:AccountSid`, `Twilio:AuthToken`, and `Twilio:TestToNumber` alongside the existing database settings. Set `Twilio:FromNumber` to the non-Indian trial sender if the Twilio Console API example specifies one. Restart the backend and open **Party Chief → Phone Calls → Call with sample audio**. The backend uses the configured number and Twilio's built-in audio template, then shows the initial status and Call SID. Find the final outcome in Twilio Voice Logs.
+For a separate live test in Development, create a Voice application in the Vonage Dashboard and download its PEM private key to a folder outside the repository. Right-click `server` in Visual Studio and select **Manage User Secrets**. Add these settings alongside the existing database configuration.
 
-To test your recording instead, add `Twilio:TestAudioUrl` to the same User Secrets file. Use a direct HTTPS URL that Twilio can fetch without signing in and keep it valid until the call completes. Restart and select **Call with my audio**. The backend sends a custom `<Play>` instruction to Twilio and displays the provider's error code if the trial rejects the request. A queued call confirms acceptance, while hearing your recording confirms playback. Bulk Calls and Batch History continue to use simulations.
+```json
+{
+  "Vonage:ApplicationId": "YOUR_VONAGE_APPLICATION_ID",
+  "Vonage:PrivateKeyPath": "C:/Users/YOUR_NAME/Vonage/private.key",
+  "Vonage:TestToNumber": "+91YOUR_10_DIGIT_SIGNUP_NUMBER"
+}
+```
+
+Restart the API and open **Chief Dashboard → Bulk → Phone Calls → Vonage test call**. Use the dropdown to select **Read text** or **Play recording**, then click **Place test call**. The test uses Vonage's trial caller ID and the Indian mobile number used at signup. For a funded account, set `Vonage:FromNumber` to the eligible non-Indian Vonage Voice sender linked to the application. The call receipt shows the initial status and Call ID. Check the final status in the Vonage Voice logs.
+
+For a hosted recording, set `Vonage:TestAudioUrl` to a direct HTTPS link to an MP3 or 16-bit PCM WAV that Vonage can fetch. For file uploads from the test panel, instead set `Vonage:PublicAudioBaseUrl` to the public HTTPS origin that routes to the same running app, such as a staging app or a development tunnel. The app gives Vonage a temporary link for the selected file that expires after five minutes. Files are kept in memory, up to 10 MB each. The separate bulk calls and WhatsApp forms continue to use simulation.
+
+To hear a typed message, enter up to 1,500 characters in **Text to read aloud**. The app selects the Telugu voice when the message contains Telugu script. English and recordings use the same configured test phone.
 
 For the same one-number test on a hosted staging site, set these variables in the web service’s **Environment** settings and restart or redeploy it.
 
 | Variable | Value |
 | --- | --- |
 | `ASPNETCORE_ENVIRONMENT` | `Staging` |
-| `Twilio__EnableStagingTestCalls` | `true` |
-| `Twilio__AccountSid` | Your Twilio account SID |
-| `Twilio__AuthToken` | Your Twilio auth token |
-| `Twilio__TestToNumber` | Your own Twilio-verified Indian mobile number |
-| `Twilio__FromNumber` | The caller ID assigned to that tester in the Twilio Voice Console, when shown |
-| `Twilio__TestAudioUrl` | Optional direct HTTPS MP3 or WAV URL |
+| `Vonage__EnableStagingTestCalls` | `true` |
+| `Vonage__ApplicationId` | Your Vonage Voice application ID |
+| `Vonage__PrivateKey` | Full PEM private key, including the BEGIN and END lines and real line breaks |
+| `Vonage__TestToNumber` | The Indian mobile number registered for the test |
+| `Vonage__FromNumber` | Optional, the eligible non-Indian Vonage Voice sender for a funded account |
+| `Vonage__TestAudioUrl` | Optional direct HTTPS MP3 or 16-bit WAV URL |
+| `Vonage__PublicAudioBaseUrl` | Optional public HTTPS origin for temporary links to uploaded recordings |
 
-Sign in as the Party Chief and open **Phone Calls → Twilio test call**. The app uses the one configured destination even if a request sends another number. To exercise the voter picker, save that same number on a fictional voter in a finalized village. Keep the flag disabled when staging does not need live calls. Production has no live test-call endpoint.
+The test call always dials the one configured destination. Live test calling is available in Development and explicitly enabled Staging.
+
+## Render demo rollout
+
+The Docker startup command applies EF Core migrations when running on Render. To bring the current local demo data into a Staging service, set `PARTY_PLATFORM_DEMO_EXPORT_FILE` to a new file under `.local` and run the server's `export-demo-snapshot` command in Development. Add the exported file as a Render runtime secret file, set `PARTY_PLATFORM_DEMO_IMPORT_FILE` to its `/etc/secrets/` path, and set `PARTY_PLATFORM_DEMO_IMPORT_PASSWORD` to a new temporary password. The import adds the demo villages, registered test phone placeholders, scheme answers, and area-scoped demo accounts. It preserves existing accounts and stops if a matching district or login already exists. Rerunning the same import leaves later edits in place. Remove the import file and password settings after verifying the rollout.
+
+For upload playback, set `Vonage__PublicAudioBaseUrl` to the Render web service's HTTPS origin. Store the Vonage private key as a separate runtime secret file and use `Vonage__PrivateKeyPath` with its `/etc/secrets/` path. Keep the existing cloud database connection string in the web service environment.
 
 ## Code map
 

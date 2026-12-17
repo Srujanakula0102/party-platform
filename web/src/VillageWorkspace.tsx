@@ -4,8 +4,9 @@ import { api, errorText, nameInLanguage, type Language, type Profile, type Trans
 import { FinalizedPhones, VoterPhoneField } from './VoterPhones';
 import { LoadingSkeleton } from './LoadingSkeleton';
 import { FinalizedVoterAnswers } from './FinalizedVoterAnswers';
+import { schemeHeading, type SchemeHeadingMode } from './PartyBrand';
 
-interface Props { t: Translate; language: Language; profile: Profile }
+interface Props { t: Translate; language: Language; profile: Profile; schemeMode: SchemeHeadingMode }
 interface WorkspaceProps extends Props { village: Village; refresh: () => Promise<void> }
 interface Answer { id: number; value: string | null }
 interface SchemeAnswer extends Answer { name: string; teluguName?: string | null }
@@ -33,7 +34,7 @@ function stateName(state: Village['state'], t: Translate) {
   }
 }
 
-export function VillageWorkspace({ t, language, profile, initialVillageId }: Props & { initialVillageId?: number }) {
+export function VillageWorkspace({ t, language, profile, schemeMode, initialVillageId }: Props & { initialVillageId?: number }) {
   const [villages, setVillages] = useState<Village[] | null>(null);
   const [selected, select] = useState(initialVillageId);
   const [error, setError] = useState('');
@@ -49,8 +50,8 @@ export function VillageWorkspace({ t, language, profile, initialVillageId }: Pro
   return (
     <>
       {error && <p role="alert" className="error">{error}</p>}
-      <div className="workspace">
-        <section className="panel">
+      <div className={'workspace village-workspace ' + (profile.role === 'Admin' ? 'village-import-workspace' : 'village-field-workspace')}>
+        <section className="panel village-picker">
           <h2>{t('Villages', 'గ్రామాలు')}</h2>
           {!villages ? (!error && <LoadingSkeleton variant="list" label={t('Loading villages…', 'గ్రామాలు లోడ్ అవుతున్నాయి…')} />)
           : villages.length === 0 ? <p className="muted">{t('No villages in your area yet.', 'మీ ప్రాంతంలో ఇంకా గ్రామాలు లేవు.')}</p>
@@ -60,13 +61,14 @@ export function VillageWorkspace({ t, language, profile, initialVillageId }: Pro
             </button>)}
           </div>}
         </section>
-        {village && <VillageDetails key={village.id} village={village} refresh={refresh} language={language} t={t} profile={profile} />}
+        {village && <VillageDetails key={village.id} village={village} refresh={refresh} language={language} t={t}
+          profile={profile} schemeMode={schemeMode} />}
       </div>
     </>
   );
 }
 
-function VillageDetails({ village, t, language, profile, refresh }: WorkspaceProps) {
+function VillageDetails({ village, t, language, profile, refresh, schemeMode }: WorkspaceProps) {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [work, setWork] = useState<Work | null>(null);
   const [answers, setAnswers] = useState<Record<number, string>>({});
@@ -217,28 +219,37 @@ function VillageDetails({ village, t, language, profile, refresh }: WorkspacePro
     }, t('Page saved.', 'పేజీ సేవ్ అయింది.'));
   }
 
-  const summaryCards = summary?.finalized ? <>
+  const summaryCards = summary?.finalized ? <section className="village-finalized-summary" aria-labelledby="village-summary-heading">
+    <h3 id="village-summary-heading">{t('Finalized summary', 'ఖరారైన సమీక్ష')}</h3>
     <div className="metric-grid">
       <div className="metric"><span>{t('Voters', 'ఓటర్లు')}</span><strong>{summary.voterCount}</strong></div>
       <div className="metric"><span>{t('Households', 'కుటుంబాలు')}</span><strong>{summary.householdCount}</strong></div>
-      {summary.party.map(group => <div className="metric" key={group.value}><span>{valueName(group.value)}</span><strong>{group.count}</strong></div>)}
     </div>
-    {summary.schemes.length > 0 && <div className="inset">
-      <h3>{t('Scheme beneficiaries', 'పథక లబ్ధిదారులు')}</h3>
+    <div className="village-summary-grid">
+      <section className="panel">
+        <h3>{t('Party counts breakdown', 'పార్టీ లెక్కల వివరాలు')}</h3>
+        <div className="village-party-bar" aria-hidden="true">{summary.party.map(group => group.count > 0 &&
+          <span key={group.value} data-party={group.value} style={{ flexGrow: group.count }} />)}</div>
+        <dl className="village-breakdown">{summary.party.map(group =>
+          <div key={group.value}><dt><i data-party={group.value} aria-hidden="true" />{valueName(group.value)}</dt><dd>{group.count}</dd></div>)}</dl>
+      </section>
+    {summary.schemes.length > 0 && <section className="panel">
+      <h3>{schemeHeading(t, schemeMode, t('Scheme beneficiaries', 'పథక లబ్ధిదారులు'))}</h3>
       {summary.schemes.map(scheme => <p className="summary-row" key={scheme.name}>
         <strong>{nameInLanguage(scheme, language)}</strong>
         <span>{scheme.households} {t('households', 'కుటుంబాలు')} · {scheme.voters} {t('voters', 'ఓటర్లు')}</span>
       </p>)}
-    </div>}
-  </> : null;
+    </section>}
+    </div>
+  </section> : null;
 
   return (
-    <section className="panel detail">
-      <div className="section-head">
-        <div><p className="muted">{village.district} / {village.mandal}</p><h2>{nameInLanguage(village, language)}</h2></div>
-        <span className="state">{stateName(village.state, t)}</span>
-      </div>
-      <div className="actions">
+    <section className="detail village-detail" data-screen={admin ? 'village-import' : validator
+      ? village.state === 'Finalized' ? 'finalized-answers' : unansweredOnly ? 'unanswered-list' : 'village-validation'
+      : 'village-summary'}>
+      <div className="section-head village-overview">
+        <div><p className="muted">{village.district} / {village.mandal}</p><h2>{nameInLanguage(village, language)}</h2>
+          <span className="state" data-review-state={village.state ?? 'Awaiting'}>{stateName(village.state, t)}</span></div>
         <button className="button secondary" disabled={busy} onClick={() => action(async () => { await refresh(); await load(); })}>
           {t('Refresh', 'రిఫ్రెష్')}
         </button>
@@ -249,11 +260,14 @@ function VillageDetails({ village, t, language, profile, refresh }: WorkspacePro
       {village.state === 'Finalized' && loadingDetails && !summary && <LoadingSkeleton variant="metrics"
         label={t('Loading village totals…', 'గ్రామ మొత్తాలు లోడ్ అవుతున్నాయి…')} />}
       {summaryCards}
-      {village.state === 'Finalized' && <FinalizedVoterAnswers villageId={village.id} language={language} t={t}
+      {village.state === 'Finalized' && <FinalizedVoterAnswers villageId={village.id} language={language} t={t} schemeMode={schemeMode}
+        initiallyOpen={validator}
         onSaved={validator ? () => { void load().catch(problem => setError(errorText(problem, t))); } : undefined} />}
-      {validator && village.state === 'Finalized' && <FinalizedPhones path={path} t={t} />}
+      {validator && village.state === 'Finalized' && <section className="panel finalized-phones-panel">
+        <h3>{t('Authorized phone updates', 'అధీకృత ఫోన్ నవీకరణలు')}</h3><FinalizedPhones path={path} t={t} />
+      </section>}
 
-      {admin && !village.state && <div className="form-stack">
+      {admin && !village.state && <div className="panel form-stack workbook-upload">
         <h3>{t('Import voter workbook', 'ఓటరు వర్క్‌బుక్ దిగుమతి')}</h3>
         <div className="actions"><a href="/api/admin/template">{t('English template', 'ఇంగ్లీష్ టెంప్లేట్')}</a>
           <a href="/api/admin/template?telugu=true">{t('Telugu template', 'తెలుగు టెంప్లేట్')}</a></div>
@@ -264,9 +278,14 @@ function VillageDetails({ village, t, language, profile, refresh }: WorkspacePro
           {t('Preview import', 'దిగుమతి ప్రివ్యూ')}
         </button>
         {previewing && <LoadingSkeleton variant="metrics" label={t('Reading workbook preview…', 'వర్క్‌బుక్ ప్రివ్యూ చదువుతోంది…')} />}
-        {preview && <div className="inset">
-          <p>{preview.voters} {t('voters', 'ఓటర్లు')} · {preview.households} {t('households', 'కుటుంబాలు')}</p>
-          <p>{preview.errorCount} {t('errors', 'తప్పులు')} · {preview.warningCount} {t('warnings', 'హెచ్చరికలు')}</p>
+        {preview && <div className="inset workbook-preview">
+          <h3>{t('Workbook preview', 'వర్క్‌బుక్ ప్రివ్యూ')}</h3>
+          <dl className="directory-metrics">
+            <div><dt>{t('Voters', 'ఓటర్లు')}</dt><dd>{preview.voters}</dd></div>
+            <div><dt>{t('Households', 'కుటుంబాలు')}</dt><dd>{preview.households}</dd></div>
+            <div><dt>{t('Errors', 'తప్పులు')}</dt><dd>{preview.errorCount}</dd></div>
+            <div><dt>{t('Warnings', 'హెచ్చరికలు')}</dt><dd>{preview.warningCount}</dd></div>
+          </dl>
           {[...preview.errors, ...preview.warnings].map((warning, index) => <p key={index} className="muted">{warning}</p>)}
           <button className="button primary" disabled={busy || preview.errorCount > 0} onClick={() => upload(true)}>
             {t('Confirm import', 'దిగుమతి నిర్ధారించండి')}
@@ -283,7 +302,7 @@ function VillageDetails({ village, t, language, profile, refresh }: WorkspacePro
       {validator && village.state === 'Validating' && work && (work.submitted
         ? <p className="notice">{t('Submitted and finalized. Refresh to see the totals.', 'సమర్పించి ఖరారు చేశారు. మొత్తాలను చూడటానికి రిఫ్రెష్ చేయండి.')}</p>
         : <>
-          <div className="section-head">
+          <div className="panel section-head validation-header">
             <div>
               <h3>{unansweredOnly ? t('Unanswered list', 'సమాధానం ఇవ్వనివి') : t('Validate voters', 'ఓటర్లను ధృవీకరించండి')}</h3>
               <p className="muted">{work.marked ?? 0}/{work.total} {t('saved', 'సేవ్ అయ్యాయి')}</p>
@@ -323,7 +342,7 @@ function VillageDetails({ village, t, language, profile, refresh }: WorkspacePro
             {t('The API did not return a matching unanswered list. Restart the server project in Visual Studio, then refresh.',
               'సమాధానం లేని జాబితా సరిగ్గా రాలేదు. విజువల్ స్టూడియోలో సర్వర్ ప్రాజెక్ట్‌ను పునఃప్రారంభించి రిఫ్రెష్ చేయండి.')}
           </p>}
-          {unansweredOnly && unansweredBreakdownReady && <div className="inset form-stack">
+          {unansweredOnly && unansweredBreakdownReady && <div className="inset form-stack unanswered-guide">
             <p>{t('Unanswered means you haven’t saved a required choice for this village. Neutral, No, and Unknown count as answers once saved.',
               'ఈ రౌండ్‌లో అవసరమైన ఎంపికను ఇంకా సేవ్ చేయకపోతే అది సమాధానం ఇవ్వనిదిగా ఉంటుంది. తటస్థం, కాదు, తెలియదు సేవ్ చేసిన తర్వాత సమాధానాలుగా లెక్కిస్తారు.')}</p>
             <p><strong>{work.unansweredPartyCount}</strong> {t('party statuses missing', 'పార్టీ స్థితులు నమోదు కాలేదు')} ·
@@ -342,7 +361,9 @@ function VillageDetails({ village, t, language, profile, refresh }: WorkspacePro
               const noSchemeSelected = showNoScheme && hasNoScheme(voter.schemes, answers);
 
               return <article className="voter-card" key={voter.id}>
-                <h3>{voter.name}</h3>
+                <header className="voter-card-heading">
+                  <span className="voter-initial" aria-hidden="true">{Array.from(voter.name)[0]}</span><h3>{voter.name}</h3>
+                </header>
                 {((party && !answers[party.id]) || unansweredSchemes.length > 0) &&
                   <p className="muted">
                     {party && !answers[party.id] ? t('Party status unanswered.', 'పార్టీ స్థితికి సమాధానం ఇవ్వలేదు.') : ''}
@@ -355,6 +376,7 @@ function VillageDetails({ village, t, language, profile, refresh }: WorkspacePro
                   {(party || !unansweredOnly) && <label>{t('Party status', 'పార్టీ స్థితి')}
                     {party ? (
                       <select aria-label={t('Party status for ', 'పార్టీ స్థితి: ') + voter.name}
+                        data-party={answers[party.id]}
                         value={answers[party.id] ?? ''} disabled={busy}
                         onChange={event => setAnswers(current => ({ ...current, [party.id]: event.target.value }))}>
                         <option value="" disabled>{t('Select party status', 'పార్టీ స్థితిని ఎంచుకోండి')}</option>
@@ -364,15 +386,18 @@ function VillageDetails({ village, t, language, profile, refresh }: WorkspacePro
                     ) : <span className="muted">{t('No party answer needed this round', 'ఈ రౌండ్‌లో పార్టీ సమాధానం అవసరం లేదు')}</span>}
                   </label>}
                   {(voter.schemes.length > 0 || !unansweredOnly) && <div className="scheme-field">
-                    <strong>{t('Schemes', 'పథకాలు')}</strong>
+                    <strong>{schemeHeading(t, schemeMode)}</strong>
                     {voter.schemes.length > 0 ? <details className="scheme-dropdown" open={unansweredOnly || undefined}>
-                      <summary aria-label={t('Schemes for ', 'పథకాలు: ') + voter.name}>
+                      <summary aria-label={schemeMode === 'Required' ? `${schemeHeading(t, schemeMode)} · ${voter.name}`
+                        : t('Schemes for ', 'పథకాలు: ') + voter.name}>
                         {t('Select schemes', 'పథకాలను ఎంచుకోండి')}
                         <span className="muted"> · {noSchemeSelected ? t('No scheme', 'పథకం లేదు')
                           : selectedSchemes + ' ' + t('selected', 'ఎంచుకున్నవి')}</span>
                       </summary>
                       <div className="scheme-options">
-                        <p className="muted">{t('Select the schemes this household receives.', 'ఈ కుటుంబానికి అందుతున్న పథకాలను ఎంచుకోండి.')}</p>
+                        <p className="muted">{schemeMode === 'Required'
+                          ? t('Select the schemes this household needs.', 'ఈ కుటుంబానికి అవసరమైన పథకాలను ఎంచుకోండి.')
+                          : t('Select the schemes this household receives.', 'ఈ కుటుంబానికి అందుతున్న పథకాలను ఎంచుకోండి.')}</p>
                         <ul className="scheme-tiles">
                           {showNoScheme && <li className="scheme-tile scheme-tile-single" data-answer={noSchemeSelected ? 'Yes' : 'unanswered'}>
                             <button type="button" className="scheme-select" disabled={busy} aria-pressed={noSchemeSelected}
@@ -417,11 +442,13 @@ function VillageDetails({ village, t, language, profile, refresh }: WorkspacePro
                     </details> : <p className="muted">{t('No scheme answers needed this round', 'ఈ రౌండ్‌లో పథకాల సమాధానాలు అవసరం లేదు')}</p>}
                   </div>}
                 </div>
-                <VoterPhoneField name={voter.name} value={phoneEdits[voter.id] ?? voter.phoneNumber ?? ''}
+                <VoterPhoneField name={voter.name} value={phoneEdits[voter.id] ?? voter.phoneNumber ?? ''} savedPhone={voter.phoneNumber}
                   disabled={busy} t={t} onChange={value => setPhoneEdits(current => ({ ...current, [voter.id]: value }))} />
               </article>;
             })}
-            <button className="button primary" disabled={busy || voters.length === 0}>{t('Save this page', 'ఈ పేజీ సేవ్ చేయండి')}</button>
+            <footer className="validation-actions">
+              <button className="button primary" disabled={busy || voters.length === 0}>{t('Save this page', 'ఈ పేజీ సేవ్ చేయండి')}</button>
+            </footer>
           </form>}
         </>)}
 
@@ -431,7 +458,7 @@ function VillageDetails({ village, t, language, profile, refresh }: WorkspacePro
         <button className="button secondary" disabled={busy || page >= pageCount} onClick={() => navigate(page + 1)}>{t('Next page', 'తదుపరి పేజీ')}</button>
       </div>}
 
-      {admin && village.state && <details className="inset">
+      {admin && village.state && <details className="panel guarded-import">
         <summary>{t('Remove imported batch', 'దిగుమతి బ్యాచ్ తొలగించండి')}</summary>
         <form className="form-stack" onSubmit={event => {
           event.preventDefault();

@@ -9,3 +9,4 @@
 **/.env.*
 **/*.user
 **/*.publishSettings
+**/private.key

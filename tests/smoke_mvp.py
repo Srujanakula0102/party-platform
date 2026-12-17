@@ -119,6 +119,8 @@ def main():
     anonymous.send("/api/villages", status=401)
     initial_brand = anonymous.send('/api/branding')
     assert initial_brand['partyName'] is None and initial_brand['logoUrl'] is None
+    assert initial_brand['themeColor'] == '#591b57'
+    assert initial_brand['schemeHeadingMode'] == 'General'
     anonymous.send('/api/branding/logo', status=404)
     initial = os.environ["MVP_ADMIN_TEMP_PASSWORD"]
     anonymous.send("/api/auth/login", {"phone": "9876500000", "password": initial}, status=403, protect=False)
@@ -130,16 +132,23 @@ def main():
 
     admin = login("+91 9876500000", initial, PERMANENT, "Admin")
     branding_path = '/api/admin/branding'
-    brand_input = {'partyName': 'Example Civic Party', 'revision': initial_brand['revision']}
+    brand_input = {'partyName': 'Example Civic Party', 'themeColor': '#2D56A3', 'schemeHeadingMode': 'Required',
+                   'revision': initial_brand['revision']}
     png = b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aev0AAAAASUVORK5CYII=')
     anonymous.send(branding_path, brand_input, brand_form=True, logo=png, status=401)
+    admin.send(branding_path, {**brand_input, 'themeColor': '#12345g'}, brand_form=True, status=400)
+    admin.send(branding_path, {**brand_input, 'schemeHeadingMode': 'Both'}, brand_form=True, status=400)
     admin.send(branding_path, brand_input, brand_form=True, logo=b'<svg>bad image</svg>', status=400)
     brand = admin.send(branding_path, brand_input, brand_form=True, logo=png)
     assert brand['partyName'] == brand_input['partyName'] and brand['revision'] != initial_brand['revision']
+    assert brand['themeColor'] == '#2d56a3'
+    assert brand['schemeHeadingMode'] == 'Required'
     assert anonymous.send('/api/branding') == brand and anonymous.send(brand['logoUrl']) == png
     admin.send(branding_path, brand_input, brand_form=True, status=409)
     renamed = admin.send(branding_path, {'partyName': 'Example Party', 'revision': brand['revision']}, brand_form=True)
     assert renamed['logoUrl'] != brand['logoUrl'] and anonymous.send(renamed['logoUrl']) == png
+    assert renamed['themeColor'] == brand['themeColor']
+    assert renamed['schemeHeadingMode'] == 'Required'
     district = admin.send("/api/admin/areas/district", {"name": "Pilot District"})["id"]
     mandal_a = admin.send("/api/admin/areas/mandal", {"name": "Mandal A", "parentId": district})["id"]
     mandal_b = admin.send("/api/admin/areas/mandal", {"name": "Mandal B", "parentId": district})["id"]
@@ -266,6 +275,7 @@ def main():
     combined_filter = chief.send(dashboard_path + combined_query)
     assert (combined_filter["voterCount"], combined_filter["householdCount"]) == (1, 1)
     printable = chief.send(print_path + combined_query).decode()
+    assert '--theme: #2d56a3' in printable
     assert '<td>Example One</td><td>&#x2B;919000012345</td>' in printable
     assert 'Example Two' not in printable and 'Example Three' not in printable
     report = chief.send(print_path + f'?villageId={village}').decode()
@@ -494,6 +504,9 @@ def main():
     restored_name = admin.send(branding_path, {'partyName': 'Example Party', 'revision': reset_name['revision']}, brand_form=True)
     removed = admin.send(branding_path, {'revision': restored_name['revision'], 'removeLogo': 'true'}, brand_form=True)
     assert removed['logoUrl'] is None and removed['partyName'] == 'Example Party' and anonymous.send('/api/branding') == removed
+    general = admin.send(branding_path, {'revision': removed['revision'], 'schemeHeadingMode': 'General'}, brand_form=True)
+    assert general['schemeHeadingMode'] == 'General' and chief.send('/api/branding') == general
+    assert removed['themeColor'] == '#2d56a3'
     anonymous.send('/api/branding/logo', status=404)
 
     temp_district = admin.send('/api/admin/areas/district', {'name': 'District to remove'})['id']

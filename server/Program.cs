@@ -6,7 +6,8 @@ using Npgsql;
 using PartyPlatform;
 
 var command = args.FirstOrDefault();
-var isSetupCommand = command is "migrate" or "bootstrap-admin" or "recover-admin";
+var isSetupCommand = command is "migrate" or "bootstrap-admin" or "recover-admin" or "seed-local-demo" or "extend-local-demo" or "add-local-demo-voters"
+    or "export-demo-snapshot" or "import-demo-snapshot";
 var builder = WebApplication.CreateBuilder(isSetupCommand ? [] : args);
 var connectionString = builder.Configuration.GetConnectionString("Platform")
     ?? throw new InvalidOperationException("Configure ConnectionStrings:Platform before starting the server.");
@@ -25,7 +26,7 @@ builder.Services.AddIdentityCore<Account>(options =>
 }).AddEntityFrameworkStores<PlatformDb>().AddSignInManager();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHostedService<TestCallWorker>();
-TwilioTrialCalls.Register(builder);
+VonageTrialCalls.Register(builder);
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(allowIntegerValues: false)));
 builder.Services.AddRateLimiter(options =>
@@ -47,6 +48,13 @@ if (isSetupCommand)
 
     await using var scope = app.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<PlatformDb>();
+    if (command == "export-demo-snapshot") return await DemoSnapshot.Export(db, app.Environment);
+    if (command == "import-demo-snapshot")
+        return await DemoSnapshot.Import(db, scope.ServiceProvider.GetRequiredService<UserManager<Account>>(), app.Environment, TimeProvider.System);
+    if (command is "seed-local-demo" or "extend-local-demo" or "add-local-demo-voters")
+        return await LocalDemoData.SeedAsync(db, scope.ServiceProvider.GetRequiredService<UserManager<Account>>(),
+            app.Environment, TimeProvider.System, command);
+
     if (command == "migrate")
     {
         await db.Database.MigrateAsync();
@@ -78,7 +86,7 @@ BrandingApi.MapPublic(app);
 VillageApi.Map(app);
 ChiefDashboardApi.Map(app);
 ChiefCallsApi.Map(app);
-TwilioTrialCalls.Map(app);
+VonageTrialCalls.Map(app);
 app.MapFallbackToFile("index.html");
 
 await app.RunAsync();
